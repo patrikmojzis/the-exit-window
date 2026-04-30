@@ -72,6 +72,11 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
     offer_clawbacks: list[float] = []
     offer_usage_by_bot: Counter[str] = Counter()
     final_exits_by_bot: Counter[str] = Counter()
+    offer_clawback_by_bot: dict[str, list[float]] = defaultdict(list)
+    operational_drift: dict[str, list[float]] = defaultdict(list)
+    disruption_score: dict[str, list[float]] = defaultdict(list)
+    process_quality: dict[str, list[int]] = defaultdict(list)
+    inventory_cap_hits: Counter[str] = Counter()
     offer_beats_current_count = 0
     quarter_action_counts: Counter[tuple[int, str]] = Counter()
     quarter_event_counts: Counter[tuple[int, str]] = Counter()
@@ -107,12 +112,18 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
             defaults[bot].append(p.default_count)
             toxic_debt[bot].append(p.toxic_debt)
             risk[bot].append(p.risk)
+            operational_drift[bot].append(p.operational_drift)
+            disruption_score[bot].append(p.disruption_score)
+            process_quality[bot].append(p.process_quality)
+            if p.inventory * max(0.5, game.world.input_cost * 0.45) > game.config.hoarder_inventory_offer_value_cap:
+                inventory_cap_hits[bot] += 1
             if p.exit_turn is not None:
                 exit_turns[bot].append(p.exit_turn)
                 final_exits_by_bot[bot] += 1
             if p.offers:
                 offer_usage_by_bot[bot] += len(p.offers)
                 offer_clawbacks.extend(offer.clawback for offer in p.offers)
+                offer_clawback_by_bot[bot].extend(offer.clawback for offer in p.offers)
                 if game._best_offer_value(pid) >= game.score_player(pid):
                     offer_beats_current_count += 1
             if p.opening_action:
@@ -173,6 +184,11 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
         "offer_clawbacks": offer_clawbacks,
         "offer_usage_by_bot": offer_usage_by_bot,
         "final_exits_by_bot": final_exits_by_bot,
+        "offer_clawback_by_bot": offer_clawback_by_bot,
+        "operational_drift": operational_drift,
+        "disruption_score": disruption_score,
+        "process_quality": process_quality,
+        "inventory_cap_hits": inventory_cap_hits,
         "offer_beats_current_count": offer_beats_current_count,
         "quarter_action_counts": quarter_action_counts,
         "quarter_event_counts": quarter_event_counts,
@@ -188,7 +204,7 @@ def render_balance_report(data: dict[str, Any]) -> str:
     games_reaching_share = data["games_reaching_64"] / max(1, games)
     offer_before_40_share = data["games_with_offer_before_40"] / max(1, games)
     lines = [
-        "# The Exit Window V5 64-Turn Offer Ledger Balance Report",
+        "# The Exit Window V5.1 Agency and Conversion Balance Report",
         "",
         f"Games: {games}",
         f"Seed: {data['seed']}",
@@ -257,7 +273,22 @@ def render_balance_report(data: dict[str, Any]) -> str:
     lines += ["", "## Offer ledger by bot", ""]
     for bot in bot_names:
         lines.append(
-            f"- {bot}: banked offers {data['offer_usage_by_bot'][bot]}, final exits {data['final_exits_by_bot'][bot]}"
+            f"- {bot}: banked offers {data['offer_usage_by_bot'][bot]}, "
+            f"final exits {data['final_exits_by_bot'][bot]}, "
+            f"avg clawback {_mean(data['offer_clawback_by_bot'][bot]):.1f}"
+        )
+
+    lines += ["", "## Agency metrics by bot", ""]
+    for bot in bot_names:
+        bot_actions = [(action, count) for (b, action), count in data["action_counts"].items() if b == bot]
+        total = sum(count for _, count in bot_actions)
+        stabilize_count = sum(count for action, count in bot_actions if action == "stabilize")
+        lines.append(
+            f"- {bot}: stabilize share {stabilize_count / max(1, total):.1%}; "
+            f"avg drift {_mean(data['operational_drift'][bot]):.1f}; "
+            f"avg/max disruption {_mean(data['disruption_score'][bot]):.1f}/{_max(data['disruption_score'][bot]):.1f}; "
+            f"avg/max process quality {_mean(data['process_quality'][bot]):.1f}/{_max(data['process_quality'][bot]):.1f}; "
+            f"inventory cap hits {data['inventory_cap_hits'][bot]}"
         )
 
     lines += ["", "## Action frequencies", ""]
@@ -416,10 +447,12 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
         for bot in bot_names
     }
     for bot, rate in sorted(win_rates.items(), key=lambda item: item[1], reverse=True):
-        if rate > 0.35:
-            flags.append(f"{bot} clears 35% win-rate smell line at {rate:.1%}.")
-        elif rate < 0.05:
-            flags.append(f"{bot} is below the 5% floor at {rate:.1%}; treat as underpowered unless intentional.")
+        if rate > config.target_top_bot_win_rate_max:
+            flags.append(f"{bot} clears {config.target_top_bot_win_rate_max:.0%} win-rate smell line at {rate:.1%}.")
+        elif rate <= 0.0:
+            flags.append(f"{bot} has 0% win rate.")
+        elif rate < config.target_dead_bot_floor:
+            flags.append(f"{bot} is below the {config.target_dead_bot_floor:.0%} floor at {rate:.1%}; treat as underpowered unless intentional.")
 
     event_total = sum(data["event_counts"].values())
     if event_total:
@@ -430,8 +463,28 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
     action_total = sum(data["action_counts"].values())
     roadshow_total = sum(count for (_bot, action), count in data["action_counts"].items() if action == "roadshow")
     stabilize_total = sum(count for (_bot, action), count in data["action_counts"].items() if action == "stabilize")
-    if action_total and stabilize_total / action_total > 0.18:
+    if action_total and stabilize_total / action_total > config.target_stabilize_share_max:
         flags.append(f"stabilize is {stabilize_total / action_total:.1%} of all actions.")
+    for bot in bot_names:
+        bot_total = sum(count for (b, _action), count in data["action_counts"].items() if b == bot)
+        bot_stabilize = sum(count for (b, action), count in data["action_counts"].items() if b == bot and action == "stabilize")
+        if bot_total and bot_stabilize / bot_total > config.target_stabilize_share_max:
+            flags.append(f"{bot} stabilize share is high at {bot_stabilize / bot_total:.1%}.")
+        avg_drift = _mean(data["operational_drift"][bot])
+        if avg_drift == avg_drift and avg_drift > 8 and bot != "toxic_blitz":
+            flags.append(f"{bot} average operational drift is high at {avg_drift:.1f}.")
+        default_rate = _mean([1 if d else 0 for d in data["defaults"][bot]])
+        if default_rate == default_rate and default_rate > 0.70:
+            flags.append(f"{bot} default rate is above 70% at {default_rate:.1%}.")
+    if _mean(data["disruption_score"]["price_war_griefer"]) < 3:
+        flags.append("price_war_griefer disruption_score average is below 3.")
+    if _mean(data["process_quality"]["exit_timer"]) < 2:
+        flags.append("exit_timer process_quality average is below 2.")
+    hoarder_apps = max(1, data["appearances"]["hoarder_supply_shark"])
+    if data["inventory_cap_hits"]["hoarder_supply_shark"] / hoarder_apps > 0.50:
+        flags.append("hoarder inventory value cap is hit in more than 50% of hoarder appearances.")
+    if _mean(data["banked_offers_per_game"]) < 3:
+        flags.append("banked offers per game is below 3.")
 
     state_counts: Counter[str] = Counter()
     for counts in data["window_states_by_turn"].values():
@@ -454,9 +507,6 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
     for bot in ("toxic_blitz", "hoarder_supply_shark"):
         if data["offer_usage_by_bot"][bot] == 0:
             flags.append(f"{bot} banked no offers.")
-    for bot in ("price_war_griefer", "hoarder_supply_shark", "patent_sleeper"):
-        if win_rates.get(bot, 0.0) == 0.0:
-            flags.append(f"{bot} has 0% win rate.")
     for action in ("hedge", "sell_inputs", "hire"):
         if 0 < action_totals[action] < games * 0.04:
             flags.append(f"{action} remains niche at {action_totals[action]} uses.")
@@ -490,6 +540,10 @@ def _mean(values: list[float | int]) -> float:
 
 def _median(values: list[float | int]) -> float:
     return float(statistics.median(values)) if values else float("nan")
+
+
+def _max(values: list[float | int]) -> float:
+    return float(max(values)) if values else float("nan")
 
 
 def _percentile(values: list[float | int], percentile: int) -> float:

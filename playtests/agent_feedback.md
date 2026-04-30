@@ -75,3 +75,9 @@ Agents now get explicit lifecycle signals: build phase, buyer-process phase, exi
 Agents should now treat exits as a portfolio problem: bank offers, protect them from clawbacks, and decide whether a final-phase close beats the ledger. The useful fields are `offer_preview`, private exact `offers`, `current_clawback`, `phase_name`, `quarter`, and public `best_offer_band`.
 
 Potential confusion: `exit_now` no longer always means “I am done.” Agents must read `offer_preview.would_end_player_turns`.
+
+## V5.1 Addendum
+
+Agents should stop reading `stabilize` as a free safe default. Private `operational_drift` and public drift bands now say when a company is going stale.
+
+Price-war agents should track `disruption_score` privately and look for a bankable offer after disruption spikes. Exit-timer agents should track `process_quality`, because roadshow and term-sheet work now improve offer conversion instead of only nudging the macro window.

@@ -54,26 +54,34 @@ class GameConfig:
 
     expand_cost: float = 5.5
     expand_capacity_gain: int = 1
-    product_cost: float = 4.0
-    brand_cost: float = 3.0
+    product_cost: float = 2.5
+    brand_cost: float = 2.0
     patent_cost: float = 13.0
     patent_delay: int = 8
     standard_patent_risk: float = 1.0
-    hire_cost_per_wage: float = 2.0
-    stabilize_cash_gain: float = 2.5
-    stabilize_repeat_cash_gain: float = 0.5
-    stabilize_stress_reduction: float = 1.5
-    stabilize_repeat_stress_reduction: float = 0.25
+    hire_cost_per_wage: float = 1.4
+    stabilize_cash_gain: float = 1.5
+    stabilize_repeat_cash_gain: float = 0.0
+    stabilize_stress_reduction: float = 1.0
+    stabilize_repeat_stress_reduction: float = 0.0
     stabilize_repeat_window: int = 2
     stabilize_risk_reduction: float = 0.25
+    operational_drift_score_penalty: float = 5.0
+    operational_drift_haircut_drag: float = 0.022
+    operational_drift_haircut_drag_cap: float = 0.28
+    stabilize_drift_gain: float = 1.0
+    non_stabilize_drift_recovery: float = 0.35
+    stabilize_brand_decay_threshold: int = 3
+    stabilize_brand_decay_amount: int = 1
+    stabilize_trust_penalty: float = 0.03
     hedge_cost: float = 1.5
 
     clean_cash: float = 10.0
     clean_debt: float = 6.0
     clean_debt_service_rate: float = 0.075
     toxic_cash: float = 15.0
-    toxic_debt: float = 8.0
-    toxic_risk: float = 1.0
+    toxic_debt: float = 9.0
+    toxic_risk: float = 1.15
     toxic_stress: float = 0.25
     toxic_debt_service_rate: float = 0.08
     roadshow_cost: float = 3.0
@@ -100,6 +108,16 @@ class GameConfig:
     subsidized_dump_cost: float = 0.4
     subsidized_dump_appeal_bonus: float = 1.8
     subsidized_dump_margin_penalty: float = 0.08
+    disruption_decay: float = 0.97
+    subsidized_dump_disruption_base: float = 4.0
+    subsidized_dump_disruption_market_share: float = 18.0
+    subsidized_dump_disruption_rival_units: float = 0.20
+    disruption_score_value: float = 8.0
+    disruption_offer_lock_bonus_per_point: float = 0.008
+    disruption_offer_lock_bonus_cap: float = 0.16
+    disruption_haircut_bonus_per_point: float = 0.007
+    disruption_haircut_bonus_cap: float = 0.14
+    disruption_backlash_risk_threshold: float = 120.0
     fake_traction_cost: float = 3.0
     fake_traction_units: float = 44.0
     fake_traction_risk: float = 1.0
@@ -110,20 +128,20 @@ class GameConfig:
     accelerated_moat_delay: int = 1
     accelerated_moat_risk: float = 4.0
     hoard_units: int = 4
-    hoard_risk: float = 0.45
+    hoard_risk: float = 0.85
     hoard_supply_pressure: float = 0.42
     sell_inputs_units: int = 2
-    sell_inputs_markup: float = 1.45
+    sell_inputs_markup: float = 1.15
     diligence_leak_cost: float = 3.5
     diligence_leak_threshold: float = 4.0
-    diligence_leak_brand_penalty: int = 2
-    diligence_leak_risk_penalty: float = 2.0
+    diligence_leak_brand_penalty: int = 3
+    diligence_leak_risk_penalty: float = 2.75
     lobby_cost: float = 3.0
     lobby_regulatory_reduction: float = 2.0
     rollup_cost: float = 9.0
     rollup_capacity_gain: int = 4
-    rollup_reported_units: float = 35.0
-    rollup_risk: float = 0.7
+    rollup_reported_units: float = 28.0
+    rollup_risk: float = 0.85
     rollup_toxic_debt: float = 3.0
 
     event_threshold: float = 8.0
@@ -135,8 +153,8 @@ class GameConfig:
     talent_strike_wage_surcharge: float = 1.0
     regulatory_fine: float = 1.2
 
-    stress_default_threshold: float = 18.0
-    debt_default_threshold: float = 160.0
+    stress_default_threshold: float = 26.0
+    debt_default_threshold: float = 260.0
     emergency_financing_buffer: float = 2.0
 
     exit_opening_min: float = 4.0
@@ -144,7 +162,7 @@ class GameConfig:
     exit_frothy_min: float = 9.0
     allow_emergency_exit: bool = True
     emergency_exit_penalty: float = 0.55
-    moat_multiplier: float = 0.015
+    moat_multiplier: float = 0.025
     fake_reported_discount_per_risk: float = 0.05
     diligence_exit_penalty: float = 14.0
     exit_haircut_floor: float = 0.45
@@ -177,6 +195,9 @@ class GameConfig:
     max_single_event_share_warning: float = 0.40
     target_average_game_length_min: float = 60.0
     target_average_game_length_max: float = 64.0
+    target_stabilize_share_max: float = 0.22
+    target_top_bot_win_rate_max: float = 0.35
+    target_dead_bot_floor: float = 0.03
     missed_exit_penalty: float = 80.0
     missed_exit_cash_discount: float = 0.60
 
@@ -185,12 +206,21 @@ class GameConfig:
     offer_lock_maturity_weight: float = 0.22
     offer_lock_frothy_bonus: float = 0.05
     offer_lock_closeable_bonus: float = 0.05
-    offer_clawback_risk_delta: float = 12.0
+    offer_clawback_risk_delta: float = 14.0
     offer_clawback_debt_delta: float = 1.1
-    offer_clawback_default_delta: float = 45.0
-    offer_clawback_stress_delta: float = 5.0
+    offer_clawback_default_delta: float = 85.0
+    offer_default_hard_haircut: float = 0.25
+    offer_clawback_stress_delta: float = 7.0
     offer_clawback_scandal_delta: float = 10.0
     final_offer_bonus: float = 1.08
+    default_score_penalty: float = 35.0
+    process_quality_max: int = 6
+    roadshow_process_quality_gain: int = 1
+    term_sheet_process_quality_gain: int = 1
+    process_quality_lock_bonus_per_point: float = 0.012
+    process_quality_haircut_bonus_per_point: float = 0.006
+    process_quality_decay_on_failed_window: int = 1
+    hoarder_inventory_offer_value_cap: float = 10.0
 
     quality_cap: int = 12
     brand_cap: int = 12

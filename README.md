@@ -1,6 +1,6 @@
 # The Exit Window
 
-Pure Python V5 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about building value, banking buyer offers, surviving clawbacks, and closing in the final market cycle.
+Pure Python V5.1 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about building value, banking buyer offers, surviving clawbacks, and closing in the final market cycle.
 
 No UI yet. This repo is the economy probe: deterministic engine, bot harness, tests, and generated balance report.
 
@@ -111,6 +111,18 @@ PY
 
 Expected shape: created payload has `game_id`, `players`, and `public`; legal actions contain `action_id`, cost, `requirements`, `requires`, effect summaries, `stage`, `turns_remaining`, `expected_haircut`, `earliest_legal_turn`, `blocked_by_timing`, raw/effective window scores, `market_maturity`, `expected_game_phase`, `quarter`, `turn_in_quarter`, `offer_preview`, `posture_effects`, risk warning, and legality; resolved turns contain `turn`, public/private reports, resolved event, and next warning.
 
+## V5.1 Agency And Conversion
+
+V5.1 keeps the 64-turn offer ledger but makes passive repair play worse. Repeated `stabilize` adds private `operational_drift`, reduces exit quality, and can decay brand/public trust. Non-stabilize actions slowly recover drift.
+
+`subsidized_dump` now builds private `disruption_score`: price-war players can convert a disruption narrative into score, offer-lock, and exit-haircut bonuses, but overuse still creates regulatory/risk backlash.
+
+`roadshow` and `term_sheet` build private `process_quality`, improving offer lock and exit haircut. That gives `exit_timer` a real conversion path instead of just waiting for the window.
+
+Post-offer defaults now claw back banked offers harder, including a hard default haircut. Hoarder inventory still has option value, but the exit-score contribution is capped so warehouse value cannot quietly dominate the ledger.
+
+Public reports expose only bands for drift/disruption. Private reports expose exact `operational_drift`, `disruption_score`, `process_quality`, exact offers, clawbacks, and haircut components.
+
 ## V5 64-Turn Offer Ledger
 
 Default matches are 64 turns across 8 quarters. Most games run to the final phase; `exit_now` before turn 56 banks a buyer offer instead of eliminating the player. Players keep operating, and later debt, risk, defaults, stress, and scandal pressure can claw back banked offers.
@@ -168,4 +180,4 @@ The harness samples 6 bots from 8 archetypes each game by deterministic seed, be
 
 ## Current Balance Read
 
-The latest generated report intentionally calls out remaining balance smells. V5 hits the 64-turn lifecycle target and offer-ledger behavior, but dumb-bot balance is not solved: clean/hoarder are above the 35% smell line, price-war and exit-timer are dead in the seed-999 smoke, and stabilize is still overused.
+The latest generated report intentionally calls out remaining balance smells. V5.1 preserves the 64-turn lifecycle and materially reduces stabilize spam. Balance is still a smoke test, not truth from the mountaintop; trust the red flags in `balance_report.md` more than any single headline number.

@@ -1,4 +1,60 @@
-# V5 Decisions
+# V5.1 Decisions
+
+## V5.1 Agency and Conversion Pass
+
+V5 got the lifecycle right but made too many late turns feel like a repair queue. V5.1 keeps the 64-turn offer ledger and changes conversion texture, not action count.
+
+Operational drift:
+
+```text
+stabilize adds operational_drift += 1.0
+non-stabilize actions recover drift by 0.35
+score penalty = operational_drift * 5.0
+haircut drag = min(0.28, operational_drift * 0.022)
+three repeated stabilizes can decay brand and public trust
+```
+
+Disruption conversion:
+
+```text
+disruption_score *= 0.97 each turn
+subsidized_dump gain =
+  4.0
+  + own_market_share * 18.0
+  + rival_units * 0.20
+score value = disruption_score * 8.0
+offer lock bonus = min(0.16, disruption_score * 0.008)
+haircut bonus = min(0.14, disruption_score * 0.007)
+```
+
+Process quality:
+
+```text
+roadshow: process_quality +1
+term_sheet: process_quality +1
+cap = 6
+offer lock bonus = process_quality * 0.012
+haircut bonus = process_quality * 0.006
+expired closeable process decays process_quality by 1
+```
+
+Offer/default clawback is harsher:
+
+```text
+clawback =
+  risk_delta * 14.0
+  + stress_delta * 7.0
+  + debt_delta * 1.1
+  + default_delta * 85.0
+  + scandal_delta * 10.0
+  + locked_score * 0.25 * default_delta
+```
+
+Hoarder inventory option value is capped at 10.0 in exit scoring. That keeps supply control viable without letting a pile of inputs become an uncapped shadow exit.
+
+V5.1 also makes productive actions cheaper and makes dumb bots treat `stabilize` as a last-resort survival action. This is deliberate: a 64-turn game should be about making moves, not watching bots ice their own offense for thirty turns.
+
+V5.1 verification on the 200-game seed-999 smoke: average game length 64.00; 100.0% of games reach turn 64; median first banked offer turn 27; median first final exit turn 61; stabilize share 10.8%; clean_growth 8.8%; hoarder_supply_shark 7.7%; price_war_griefer 4.8%; exit_timer 33.1%; top bot toxic_blitz 35.1%. Public/private leakage checks pass in unit coverage: public reports expose only drift/disruption bands and offer bands, while exact drift, disruption, process quality, cash, risk, stress, offers, and clawbacks remain private. Cross-seed 4301337 kept the lifecycle shape, but exposed the remaining balance smell harder: exit_timer 39.9% and toxic_blitz 39.0%. Verdict: V5.1 is ready for a 60+ turn human/agent live playtest as an agency/lifecycle patch, but not as solved dumb-bot balance; the next pass should target toxic/exit-timer top-end volatility and patent/regulator under-conversion.
 
 ## V5 64-Turn Offer Ledger
 

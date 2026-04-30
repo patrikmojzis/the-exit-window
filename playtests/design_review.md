@@ -1,0 +1,51 @@
+# Design Review
+
+Verdict: V3 is good enough for a first small human/agent match. Not “balanced and done,” but genuinely agent-playable. The two games produced readable plans, timing pressure, counterplay, and at least one sharp reversal without exposing formulas.
+
+## Scores
+
+- Legibility: 4/5
+- Strategic depth: 4/5
+- Role identity: 4/5
+- Timing tension: 4/5
+- Counterplay: 4/5
+- Replayability: 3/5
+- API ergonomics: 4/5
+
+## What Worked
+
+- Agents could choose plausible actions from legal-action metadata alone.
+- The exit window created real timing pressure: term sheets, queued shocks, and prepared exits mattered.
+- Toxic was scary but beatable. In the 4-player game, fake traction produced huge public growth, but diligence/scandal penalties knocked toxic below regulator and clean.
+- Hoarder finally had a visible loop: `hoard -> sell_inputs -> hoard -> term_sheet -> exit`.
+- Regulator found a real target using public signals instead of random harassment.
+- Hidden/public separation mattered. The regulator acted on public risk bands and visible scandal, while toxic had private urgency from risk/fake exposure.
+
+## What Did Not Work Yet
+
+- Posture is still too opaque. Agents used `premium` or `standard` by vibe, not because the API explained consequences.
+- Hedge worked as metadata, but category mapping is not explicit enough. `rate_shock -> capital` should not require inference.
+- Hoarder’s strategy is legible but under-rewarded. It made money and exited cleanly, yet still scored below regulator and clean.
+- Term-sheet timing is a little fuzzy. Agents knew it was short-lived, but wanted exact remaining turns and expiry effects.
+- History omits submitted orders, so playtest logs require external bookkeeping.
+
+## Role Paths
+
+Clean Growth: has a clear plan. Product plus expand into demand was intuitive and won both games it played.
+
+Toxic Blitz: has a fun plan and a visible cliff. Good now: scary if it times the window, bad if diligence/scandal catches it.
+
+Exit Timer: has the cleanest action chain, but only played one short game. Needs more seeds before declaring the role healthy.
+
+Hoarder: no longer dead, but still needs a stronger endgame conversion.
+
+Regulator: finally has an “aha” path: do not leak blindly, target the dirty leader, exit clean.
+
+## Top 5 V4 Changes
+
+1. Make posture effects explicit in legal action metadata. Add `posture_effects` or `recommended_postures` with concrete tradeoffs.
+2. Add event-category mapping to `warning`/`queued_event`, especially for `hedge`. Example: `{ "queued_event": "rate_shock", "hedge_category": "capital" }`.
+3. Add exact `term_sheet_turns_remaining`, expiry warning, and expected exit-prep status to public/private state.
+4. Give hoarder a stronger endgame: `sell_all_inputs`, monopoly premium, or inventory-backed exit value, with clear risk.
+5. Put submitted orders into `/history` and add a compact report mode that omits repeated full legal-action metadata.
+

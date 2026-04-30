@@ -1,0 +1,66 @@
+# API Review
+
+API used:
+- `POST /games`
+- `GET /games/{game_id}`
+- `GET /games/{game_id}/players/{player_id}`
+- `GET /games/{game_id}/players/{player_id}/legal-actions?include_unavailable=true`
+- `POST /games/{game_id}/players/{player_id}/orders`
+- `POST /games/{game_id}/resolve`
+- `GET /games/{game_id}/history`
+
+Server command used:
+
+```bash
+python3 -m exit_window.api --host 127.0.0.1 --port 8000
+```
+
+## Smoke Flow Exercised
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/games \
+  -H 'Content-Type: application/json' \
+  -d '{"game_id":"playtest_3p_20260430","seed":20260430,"player_ids":["clean","toxic","timer"]}'
+
+curl -s 'http://127.0.0.1:8000/games/playtest_3p_20260430/players/clean/legal-actions?include_unavailable=true'
+
+curl -s -X POST http://127.0.0.1:8000/games/playtest_3p_20260430/players/clean/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"product","posture":"standard"}'
+
+curl -s -X POST http://127.0.0.1:8000/games/playtest_3p_20260430/resolve \
+  -H 'Content-Type: application/json' \
+  -d '{}'
+```
+
+The same flow worked for the 4-player game. `include_unavailable=true` worked. `include_unavailable=1` also worked during packet generation.
+
+## Worked Well
+
+- Legal actions are the source of truth. `legal`, `reason`, `requirements`, `cost`, `risk_warning`, `targets`, `categories`, and public/private effect summaries were enough for agents to play.
+- Public state was readable: risk bands, buyer process, prepared exit, visible scandals, reported growth, market share, cash bands, and event warnings all influenced decisions.
+- Private state added useful exact context without leaking everyone’s formulas.
+- Order submission and resolve flow was simple. Validation errors were not hit during the playtest.
+
+## Fields Agents Relied On
+
+- World: `exit_window_state`, `exit_window_score`, `exit_window_trend`, `warning`, `queued_event`, `investor_appetite`, `capital_heat`, `buyer_diligence`, `scandal_pressure`, `input_cost`, `supply_pressure`, `public_trust`.
+- Public player: `buyer_process`, `prepared_exit`, `exit_score`, `cash_band`, `debt_band`, `risk_band`, `visible_scandals`, `known_raises`, `reported_growth_signal`, `last_reported_units`, `market_share_estimate`, `inventory_band`, `quality`, `capacity`.
+- Private player: exact cash/profit/risk-style fields, `term_sheet_turns`, role-specific exposure fields when present.
+- Legal action: `reason`, `requirements`, `targets`, `categories`, `risk_warning`.
+
+## Missing or Too Vague
+
+- Posture consequences. Agents need schema-level help choosing `standard` versus `premium` versus `discount` versus `dump`.
+- Hedge category mapping. Warnings should say which hedge category applies.
+- Term-sheet expiry and boost details should be explicit enough for agents to time exits without guessing.
+- `sell_inputs` should expose expected cash range or current conversion basis.
+- Diligence leak should produce a clearer report entry: target, public effect, and whether it found meaningful dirt.
+- `/history` should include submitted orders. It currently gives reports, but not the action log needed for replay.
+
+## Endpoint/Doc Mismatches
+
+No hard mismatch found in this playtest. The `include_unavailable=true` query worked through normal query parsing from the client side.
+
+The main ergonomic issue is size: resolve/history reports include repeated full action metadata under private reports. That is useful for agents on a turn, but noisy for logs. Add `?compact=true` or split action metadata out.
+

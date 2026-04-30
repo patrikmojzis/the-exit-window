@@ -19,6 +19,7 @@ BASE_ACTIONS = (
     "hedge",
     "clean_capital",
     "toxic_capital",
+    "roadshow",
 )
 
 DIRTY_ACTIONS = (
@@ -30,6 +31,7 @@ DIRTY_ACTIONS = (
     "sell_inputs",
     "diligence_leak",
     "lobby",
+    "rollup_acquisition",
     "exit_prepare",
     "exit_now",
 )
@@ -40,13 +42,23 @@ VALID_ACTIONS = BASE_ACTIONS + DIRTY_ACTIONS
 @dataclass(frozen=True)
 class ActionOption:
     action: str
+    display_name: str = ""
+    cost: str = "none"
+    requirements: tuple[str, ...] = ()
+    public_effect_summary: str = ""
+    private_effect_summary: str = ""
+    risk_warning: str = ""
     postures: tuple[str, ...] = PRICE_POSTURES
     categories: tuple[str, ...] = ()
     targets: tuple[str, ...] = ()
     emergency: bool = False
+    legal: bool = True
+    reason: str = "legal"
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data["action_id"] = self.action
+        return data
 
 
 @dataclass(frozen=True)
@@ -97,6 +109,8 @@ class PlayerState:
     hedges: set[str] = field(default_factory=set)
     fake_exposure: float = 0.0
     diligence_hits: int = 0
+    opponents_exposed: int = 0
+    exit_forecast: str | None = None
     opening_action: str | None = None
     last_real_units: int = 0
     last_reported_units: float = 0.0
@@ -122,6 +136,12 @@ class WorldState:
     capital_heat: float = 4.0
     regulatory_heat: float = 1.0
     public_trust: float = 5.4
+    market_sentiment: float = 5.0
+    investor_appetite: float = 5.0
+    scandal_pressure: float = 0.0
+    rate_environment: float = 3.0
+    buyer_diligence: float = 4.0
+    supply_pressure: float = 0.0
     exit_window_score: float = 3.2
     exit_window_trend: float = 0.0
     queued_event: str | None = None

@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+import random
 import statistics
 from typing import Any
 
 from .bots import BOT_REGISTRY
 from .config import GameConfig
 from .engine import ExitWindowGame
+from .models import VALID_ACTIONS
 
 
 @dataclass
@@ -49,16 +51,16 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
     toxic_debt: dict[str, list[float]] = defaultdict(list)
     risk: dict[str, list[float]] = defaultdict(list)
     action_counts: Counter[tuple[str, str]] = Counter()
+    action_by_turn: Counter[tuple[int, str, str]] = Counter()
     opening_actions: Counter[tuple[str, str]] = Counter()
     event_counts: Counter[str] = Counter()
     window_states_by_turn: dict[int, Counter[str]] = defaultdict(Counter)
+    market_by_turn: dict[int, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    loss_reasons: Counter[tuple[str, str]] = Counter()
+    action_score: dict[str, list[float]] = defaultdict(list)
 
     for game_index in range(games):
-        # Rotate 8 bot archetypes through 6-seat games without making the roster
-        # selection itself the balance result.
-        start = game_index % len(bot_names)
-        rotated = bot_names[start:] + bot_names[:start]
-        roster_bots = rotated[:6]
+        roster_bots = random.Random(seed + game_index).sample(bot_names, 6)
         result = run_game(seed + game_index, roster_bots, config=config)
         game = result.game
         wins[result.winner_bot] += 1
@@ -66,8 +68,9 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
         pid_to_bot = result.roster
         for pid, bot in pid_to_bot.items():
             p = game.players[pid]
+            final_score = result.scores[pid]
             appearances[bot] += 1
-            scores[bot].append(result.scores[pid])
+            scores[bot].append(final_score)
             defaults[bot].append(p.default_count)
             toxic_debt[bot].append(p.toxic_debt)
             risk[bot].append(p.risk)
@@ -75,12 +78,20 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
                 exit_turns[bot].append(p.exit_turn)
             if p.opening_action:
                 opening_actions[(bot, p.opening_action)] += 1
+            if pid != result.winner_pid:
+                loss_reasons[(bot, _loss_reason(game, pid, final_score))] += 1
 
         for entry in game.action_log:
             action_counts[(pid_to_bot[entry["player_id"]], entry["action"])] += 1
+            action_by_turn[(entry["turn"], pid_to_bot[entry["player_id"]], entry["action"])] += 1
+            action_score[entry["action"]].append(result.scores[entry["player_id"]])
         event_counts.update(game.world.event_history)
         for turn, state, _score in game.window_state_history:
             window_states_by_turn[turn][state] += 1
+        for snapshot in game.market_history:
+            turn = snapshot["turn"]
+            for key in ("market_sentiment", "investor_appetite", "public_trust", "scandal_pressure", "rate_environment", "buyer_diligence", "supply_pressure"):
+                market_by_turn[turn][key].append(snapshot[key])
 
     return {
         "games": games,
@@ -94,9 +105,13 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
         "toxic_debt": toxic_debt,
         "risk": risk,
         "action_counts": action_counts,
+        "action_by_turn": action_by_turn,
         "opening_actions": opening_actions,
         "event_counts": event_counts,
         "window_states_by_turn": window_states_by_turn,
+        "market_by_turn": market_by_turn,
+        "loss_reasons": loss_reasons,
+        "action_score": action_score,
     }
 
 
@@ -104,11 +119,11 @@ def render_balance_report(data: dict[str, Any]) -> str:
     games = data["games"]
     bot_names = data["bot_names"]
     lines = [
-        "# The Exit Window V1 Balance Report",
+        "# The Exit Window V2 Balance Report",
         "",
         f"Games: {games}",
         f"Seed: {data['seed']}",
-        "Players per game: 6, rotating through 8 bot archetypes.",
+        "Players per game: 6, sampled from 8 bot archetypes by deterministic seed.",
         "",
         "## Win rate by bot",
         "",
@@ -136,6 +151,15 @@ def render_balance_report(data: dict[str, Any]) -> str:
         bits = ", ".join(f"{action}:{count}" for action, count in sorted(bot_actions))
         lines.append(f"- {bot} ({total}): {bits}")
 
+    lines += ["", "## Actions by turn", ""]
+    for turn in sorted({turn for turn, _bot, _action in data["action_by_turn"]}):
+        turn_actions = Counter()
+        for (t, _bot, action), count in data["action_by_turn"].items():
+            if t == turn:
+                turn_actions[action] += count
+        bits = ", ".join(f"{action}:{count}" for action, count in turn_actions.most_common(8))
+        lines.append(f"- turn {turn}: {bits}")
+
     lines += ["", "## Opening actions", ""]
     for (bot, action), count in data["opening_actions"].most_common():
         lines.append(f"- {bot}: {action} ({count})")
@@ -147,6 +171,16 @@ def render_balance_report(data: dict[str, Any]) -> str:
             lines.append(f"- turn {turn}: {bits}")
     else:
         lines.append("- no completed turns")
+
+    lines += ["", "## Market state by turn", ""]
+    for turn in sorted(data["market_by_turn"]):
+        states = data["market_by_turn"][turn]
+        lines.append(
+            f"- turn {turn}: sentiment {_mean(states['market_sentiment']):.1f}, "
+            f"appetite {_mean(states['investor_appetite']):.1f}, trust {_mean(states['public_trust']):.1f}, "
+            f"scandal {_mean(states['scandal_pressure']):.1f}, rates {_mean(states['rate_environment']):.1f}, "
+            f"diligence {_mean(states['buyer_diligence']):.1f}, supply {_mean(states['supply_pressure']):.1f}"
+        )
 
     lines += ["", "## Toxic debt and risk distributions", ""]
     for bot in bot_names:
@@ -168,32 +202,25 @@ def render_balance_report(data: dict[str, Any]) -> str:
     if leaders and leaders[0][1] <= 0.35:
         lines.append("- No single bot cleared the 35% smell line in this run.")
 
+    lines += ["", "## Why players lost", ""]
+    for bot in bot_names:
+        reasons = [(reason, count) for (b, reason), count in data["loss_reasons"].items() if b == bot]
+        bits = ", ".join(f"{reason}:{count}" for reason, count in sorted(reasons))
+        lines.append(f"- {bot}: {bits or 'n/a'}")
+
+    lines += ["", "## Rough action ROI", ""]
+    for action in sorted(VALID_ACTIONS):
+        values = data["action_score"].get(action, [])
+        if values:
+            lines.append(f"- {action}: avg final score after use {_mean(values):.1f}; uses {len(values)}")
+        else:
+            lines.append(f"- {action}: no uses")
+
     lines += ["", "## Dead actions underused by bots", ""]
     action_totals: Counter[str] = Counter()
     for (_, action), count in data["action_counts"].items():
         action_totals[action] += count
-    all_actions = {
-        "expand",
-        "product",
-        "brand",
-        "patent",
-        "hire",
-        "stabilize",
-        "hedge",
-        "clean_capital",
-        "toxic_capital",
-        "blitz_expand",
-        "subsidized_dump",
-        "fake_traction",
-        "accelerated_moat",
-        "hoard",
-        "sell_inputs",
-        "diligence_leak",
-        "lobby",
-        "exit_prepare",
-        "exit_now",
-    }
-    dead = sorted(action for action in all_actions if action_totals[action] < games * 0.02)
+    dead = sorted(action for action in VALID_ACTIONS if action_totals[action] < games * 0.02)
     if dead:
         for action in dead:
             lines.append(f"- {action}: {action_totals[action]} uses")
@@ -211,6 +238,20 @@ def render_balance_report(data: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def regression_snapshots(seeds: list[int], games: int = 120) -> str:
+    lines = ["# Balance Regression Snapshots", ""]
+    for seed in seeds:
+        data = simulate(games=games, seed=seed)
+        rates = {
+            bot: data["wins"][bot] / max(1, data["appearances"][bot])
+            for bot in data["bot_names"]
+        }
+        leaders = sorted(rates.items(), key=lambda item: item[1], reverse=True)[:4]
+        bits = ", ".join(f"{bot}:{rate:.1%}" for bot, rate in leaders)
+        lines.append(f"- seed {seed}, games {games}: {bits}")
+    return "\n".join(lines) + "\n"
+
+
 def _mean(values: list[float | int]) -> float:
     return float(statistics.mean(values)) if values else float("nan")
 
@@ -223,17 +264,36 @@ def _percentile(values: list[float | int], percentile: int) -> float:
     return float(ordered[index])
 
 
+def _loss_reason(game: ExitWindowGame, player_id: str, final_score: float) -> str:
+    p = game.players[player_id]
+    if p.default_count:
+        return "default"
+    debt = p.clean_debt + p.toxic_debt
+    if p.risk * 3 + p.stress * 5 + debt > 28:
+        return "penalties"
+    if p.exit_turn is None and game.exit_window_state() == "closed":
+        return "missed_window"
+    if final_score < 55:
+        return "low_valuation"
+    return "outscored"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--games", type=int, default=500)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--out", default="balance_report.md")
+    parser.add_argument("--snapshots-out", default="balance_snapshots.md")
     args = parser.parse_args()
     data = simulate(games=args.games, seed=args.seed)
     report = render_balance_report(data)
     with open(args.out, "w", encoding="utf-8") as handle:
         handle.write(report)
+    snapshots = regression_snapshots([42, 314, 2026], games=max(60, min(160, args.games // 3)))
+    with open(args.snapshots_out, "w", encoding="utf-8") as handle:
+        handle.write(snapshots)
     print(report)
+    print(snapshots)
 
 
 if __name__ == "__main__":

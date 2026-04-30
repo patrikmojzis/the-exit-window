@@ -75,9 +75,11 @@ def _exit_preferences(
     late = game.world.turn >= game.config.max_turns - 3
     wants_out = eager or late or risky or score >= score_threshold
     prefs: list[Order] = []
+    if wants_out and not p.prepared_exit:
+        prefs.append(Order(player_id, "exit_prepare"))
     if wants_out:
         prefs.append(Order(player_id, "exit_now"))
-    if game.world.turn >= 4 or eager or risky:
+    if not wants_out and (game.world.turn >= 4 or eager or risky):
         prefs.append(Order(player_id, "exit_prepare"))
     return prefs
 
@@ -105,7 +107,9 @@ def toxic_blitz(game: ExitWindowGame, player_id: str) -> Order:
         prefs.append(Order(player_id, "stabilize", "discount"))
     if game.world.turn == 0 and p.toxic_debt < 20:
         prefs.append(Order(player_id, "toxic_capital", "discount"))
-    if 1 <= game.world.turn <= 2 and p.capacity < 8:
+    if game.world.turn == 1 and p.capacity < 7:
+        prefs.append(Order(player_id, "rollup_acquisition", "discount"))
+    if 1 <= game.world.turn <= 2 and p.capacity < 9:
         prefs.append(Order(player_id, "blitz_expand", "discount"))
     if state in {"opening", "open"} and p.fake_exposure < 1.5 and not p.prepared_exit and game.world.turn <= 5:
         prefs.append(Order(player_id, "fake_traction", "discount"))
@@ -139,8 +143,8 @@ def hoarder_supply_shark(game: ExitWindowGame, player_id: str) -> Order:
     p = game.players[player_id]
     prefs = _exit_preferences(game, player_id, eager=p.cash >= 34 and game.world.turn >= 7, score_threshold=125.0)
     prefs += [
-        Order(player_id, "sell_inputs", "discount") if game.world.input_cost >= 2.3 or p.inventory >= 9 else Order(player_id, "hoard", "discount"),
-        Order(player_id, "hoard", "discount") if p.inventory < 7 and p.cash >= 10 else Order(player_id, "sell_inputs", "discount"),
+        Order(player_id, "sell_inputs", "discount") if game.world.supply_pressure >= 3.0 or game.world.input_cost >= 2.3 or p.inventory >= 9 else Order(player_id, "hoard", "discount"),
+        Order(player_id, "hoard", "discount") if p.inventory < 8 and p.cash >= 10 and game.world.regulatory_heat < 6 else Order(player_id, "sell_inputs", "discount"),
         Order(player_id, "clean_capital", "discount") if p.cash < 7 else Order(player_id, "brand", "standard"),
         Order(player_id, "expand", "discount"),
         Order(player_id, "brand", "standard"),
@@ -156,13 +160,14 @@ def regulator_diligence_shark(game: ExitWindowGame, player_id: str) -> Order:
         t = game.players[target]
         target_dirt = t.risk + t.stress * 0.6 + t.toxic_debt / 8.0 + t.fake_exposure * 2.0
     prefs = _exit_preferences(game, player_id, score_threshold=120.0)
-    if target and target_dirt >= 5.0 and game.players[target].diligence_hits < 2:
+    if target and target_dirt >= 4.2 and game.players[target].diligence_hits < 2:
         prefs.append(Order(player_id, "diligence_leak", "standard", target_id=target))
     if game.world.regulatory_heat >= 4:
         prefs.append(Order(player_id, "lobby", "standard"))
     elif game.world.queued_event == "regulatory_enforcement":
         prefs.append(Order(player_id, "hedge", "standard", category="regulation"))
     prefs += [
+        Order(player_id, "roadshow", "standard") if game.exit_window_state() in {"opening", "open"} and not game.players[player_id].prepared_exit else Order(player_id, "product", "standard"),
         Order(player_id, "product", "standard") if game.players[player_id].quality < 3 else Order(player_id, "brand", "standard"),
         Order(player_id, "brand", "standard"),
         Order(player_id, "clean_capital") if game.players[player_id].cash < 7 else Order(player_id, "stabilize", "standard"),
@@ -182,11 +187,18 @@ def lean_operator(game: ExitWindowGame, player_id: str) -> Order:
         "demand_boom": "demand",
         None: "capital",
     }[warning]
-    prefs = _exit_preferences(game, player_id, eager=game.world.turn >= 9 and p.default_count == 0, score_threshold=125.0)
-    if warning:
+    prefs = _exit_preferences(
+        game,
+        player_id,
+        eager=game.world.turn >= 3 and game.exit_window_state() in {"open", "frothy"} and p.default_count == 0,
+        score_threshold=105.0,
+    )
+    if warning and warning not in {"demand_boom", "demand_backlash"}:
         prefs.append(Order(player_id, "hedge", "standard", category=category))
     prefs += [
+        Order(player_id, "roadshow", "standard") if game.world.turn <= 2 or game.exit_window_state() in {"opening", "open"} else Order(player_id, "stabilize", "standard"),
         Order(player_id, "stabilize", "standard") if p.stress > 1.5 or p.risk > 2 else Order(player_id, "product", "standard"),
+        Order(player_id, "roadshow", "standard") if game.exit_window_state() == "opening" and not p.prepared_exit else Order(player_id, "brand", "standard"),
         Order(player_id, "brand", "standard") if p.brand < 3 else Order(player_id, "expand", "standard"),
         Order(player_id, "brand", "standard"),
         Order(player_id, "expand", "standard"),
@@ -205,6 +217,7 @@ def price_war_griefer(game: ExitWindowGame, player_id: str) -> Order:
     prefs += [
         Order(player_id, "subsidized_dump", "dump") if game.world.turn <= 7 else Order(player_id, "brand", "dump"),
         Order(player_id, "toxic_capital", "dump") if p.cash < 9 and p.toxic_debt < 18 else Order(player_id, "brand", "dump"),
+        Order(player_id, "rollup_acquisition", "discount") if p.cash >= 10 and game.exit_window_state() in {"opening", "open"} else Order(player_id, "subsidized_dump", "dump"),
         Order(player_id, "expand", "dump"),
         Order(player_id, "fake_traction", "dump") if game.exit_window_state() in {"opening", "open"} else Order(player_id, "stabilize", "dump"),
     ]
@@ -218,6 +231,7 @@ def exit_timer(game: ExitWindowGame, player_id: str) -> Order:
     else:
         prefs = [Order(player_id, "exit_now"), Order(player_id, "exit_prepare")]
     prefs += [
+        Order(player_id, "roadshow", "standard") if game.world.turn <= 2 or game.exit_window_state() == "closed" else Order(player_id, "exit_prepare", "standard"),
         Order(player_id, "toxic_capital", "standard") if p.cash < 9 and game.world.turn <= 4 else Order(player_id, "brand", "standard"),
         Order(player_id, "product", "standard"),
         Order(player_id, "expand", "standard"),

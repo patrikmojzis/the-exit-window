@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from exit_window import ExitWindowGame, GameConfig, Order
+from exit_window.api import GameService
 from exit_window.sim import run_game
 
 
@@ -134,6 +135,119 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(first.game.world.event_history, second.game.world.event_history)
         self.assertEqual(first.game.action_log, second.game.action_log)
         self.assertEqual(first.game.window_state_history, second.game.window_state_history)
+
+    def test_legal_actions_include_agent_metadata(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=9)
+        option = game.legal_actions("a")[0].to_dict()
+
+        for key in (
+            "action_id",
+            "display_name",
+            "cost",
+            "requirements",
+            "public_effect_summary",
+            "private_effect_summary",
+            "risk_warning",
+            "postures",
+            "legal",
+            "reason",
+        ):
+            self.assertIn(key, option)
+
+        unavailable = game.action_options("a", include_unavailable=True)
+        exit_now = next(action for action in unavailable if action.action == "exit_now")
+        self.assertFalse(exit_now.legal)
+        self.assertNotEqual(exit_now.reason, "legal")
+
+    def test_public_state_hides_exact_private_financials(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=10)
+        game.players["a"].cash = 19.25
+        game.players["a"].risk = 4.5
+        game.players["a"].toxic_debt = 17
+
+        public_player = game.public_report()["players"]["a"]
+        private_player = game.private_report("a")["player"]
+
+        self.assertIn("cash_band", public_player)
+        self.assertIn("risk_band", public_player)
+        self.assertIn("debt_band", public_player)
+        self.assertNotIn("cash", public_player)
+        self.assertNotIn("risk", public_player)
+        self.assertNotIn("toxic_debt", public_player)
+        self.assertEqual(private_player["cash"], 19.25)
+        self.assertEqual(private_player["risk"], 4.5)
+        self.assertEqual(private_player["toxic_debt"], 17)
+
+    def test_toxic_blitz_can_win_early_but_gets_hurt_by_diligence(self) -> None:
+        early = ExitWindowGame(["toxic", "clean"], seed=11)
+        early.play_turn([Order("toxic", "toxic_capital", "discount"), Order("clean", "product")])
+        early.play_turn([Order("toxic", "rollup_acquisition", "discount"), Order("clean", "product")])
+        early.play_turn([Order("toxic", "fake_traction", "discount"), Order("clean", "brand")])
+        early.play_turn([Order("toxic", "exit_prepare"), Order("clean", "brand")])
+        early.play_turn([Order("toxic", "exit_now"), Order("clean", "product")])
+
+        self.assertGreater(early.final_scores()["toxic"], early.final_scores()["clean"])
+
+        delayed = ExitWindowGame(["toxic", "clean", "reg"], seed=12)
+        delayed.play_turn([Order("toxic", "toxic_capital", "discount"), Order("clean", "product"), Order("reg", "product")])
+        delayed.play_turn([Order("toxic", "rollup_acquisition", "discount"), Order("clean", "product"), Order("reg", "diligence_leak", target_id="toxic")])
+        delayed.play_turn([Order("toxic", "fake_traction", "discount"), Order("clean", "brand"), Order("reg", "diligence_leak", target_id="toxic")])
+
+        self.assertGreater(delayed.players["toxic"].diligence_hits, 0)
+        self.assertLess(delayed.score_player("toxic"), early.players["toxic"].exit_score)
+
+    def test_hoarding_raises_supply_pressure_and_sell_inputs_profit(self) -> None:
+        game = ExitWindowGame(["h", "c"], seed=13)
+        before_supply = game.world.supply_pressure
+        game.play_turn([Order("h", "hoard", "discount"), Order("c", "product")])
+        self.assertGreater(game.world.supply_pressure, before_supply)
+
+        game.world.input_cost = 3.0
+        game.players["h"].inventory = 4
+        cash_before = game.players["h"].cash
+        game.play_turn([Order("h", "sell_inputs", "discount"), Order("c", "stabilize")])
+        self.assertGreater(game.players["h"].cash, cash_before)
+
+    def test_price_war_steals_demand_but_compresses_margin(self) -> None:
+        war = ExitWindowGame(["w", "c"], seed=14)
+        war.players["w"].capacity = 8
+        war.players["c"].capacity = 8
+        war.play_turn([Order("w", "subsidized_dump", "dump"), Order("c", "product", "standard")])
+
+        calm = ExitWindowGame(["w", "c"], seed=14)
+        calm.players["w"].capacity = 8
+        calm.players["c"].capacity = 8
+        calm.play_turn([Order("w", "stabilize", "standard"), Order("c", "product", "standard")])
+
+        self.assertGreater(war.players["w"].last_real_units, calm.players["w"].last_real_units)
+        self.assertLess(war.players["w"].last_profit, calm.players["w"].last_profit)
+        self.assertGreater(war.players["w"].risk, calm.players["w"].risk)
+
+    def test_exit_window_moves_from_player_actions(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=15)
+        start = game.world.exit_window_score
+        game.play_turn([Order("a", "roadshow"), Order("b", "fake_traction")])
+        self.assertGreater(game.world.exit_window_score, start)
+
+        game.world.scandal_pressure = 8
+        game.world.rate_environment = 8
+        before = game.world.exit_window_score
+        game.play_turn([Order("a", "stabilize"), Order("b", "stabilize")])
+        self.assertLess(game.world.exit_window_score, before)
+
+    def test_api_flow_create_submit_resolve_history(self) -> None:
+        service = GameService()
+        created = service.create_game({"player_ids": ["a", "b"], "seed": 16})
+        game_id = created["game_id"]
+
+        legal = service.legal_actions(game_id, "a")
+        self.assertTrue(legal["actions"])
+        service.submit_order(game_id, "a", {"action": "product", "posture": "standard"})
+        service.submit_order(game_id, "b", {"action": "brand", "posture": "standard"})
+        resolved = service.resolve(game_id)
+
+        self.assertEqual(resolved["report"]["turn"], 1)
+        self.assertEqual(len(service.game_history(game_id)["history"]), 1)
 
 
 if __name__ == "__main__":

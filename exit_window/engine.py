@@ -30,6 +30,136 @@ EVENT_CATEGORIES = {
 }
 
 
+ACTION_TEXT: dict[str, dict[str, str]] = {
+    "expand": {
+        "name": "Expand Capacity",
+        "public": "Adds real production capacity; helps meet demand but raises supply pressure.",
+        "private": "Cash investment into durable capacity.",
+        "risk": "Can get squeezed if input costs spike before demand arrives.",
+    },
+    "product": {
+        "name": "Improve Product",
+        "public": "Raises quality and makes premium pricing more credible.",
+        "private": "Slow compounding; no immediate balance-sheet trick.",
+        "risk": "Expensive tempo loss if the exit window opens early.",
+    },
+    "brand": {
+        "name": "Build Brand",
+        "public": "Raises reputation and demand appeal.",
+        "private": "Cleaner narrative for exit diligence.",
+        "risk": "Soft value can be damaged by scandals and failed premium pricing.",
+    },
+    "patent": {
+        "name": "File Patent",
+        "public": "Signals future moat; pays off after a delay.",
+        "private": "Delayed moat, strong if you survive the sleeping period.",
+        "risk": "Opportunity cost now; vulnerable while cash is tied up.",
+    },
+    "hire": {
+        "name": "Hire Team",
+        "public": "Adds team capacity and execution credibility.",
+        "private": "Raises fixed wage exposure.",
+        "risk": "Talent shocks punish bloated teams.",
+    },
+    "stabilize": {
+        "name": "Stabilize",
+        "public": "Signals discipline and lower operating stress.",
+        "private": "Recovers cash discipline; reduces stress and a little risk.",
+        "risk": "Low tempo; rivals may grab the window first.",
+    },
+    "hedge": {
+        "name": "Hedge Macro Risk",
+        "public": "Buys protection against one warning category.",
+        "private": "Blocks matching event pain once.",
+        "risk": "Dead spend if the warning does not resolve.",
+    },
+    "clean_capital": {
+        "name": "Raise Clean Capital",
+        "public": "Visible clean financing; warms investor appetite.",
+        "private": "Cash now with safer debt service.",
+        "risk": "Still debt; slower than toxic money.",
+    },
+    "toxic_capital": {
+        "name": "Take Toxic Capital",
+        "public": "Fast financing and frothy growth signal.",
+        "private": "Cash plus toxic debt, risk, and future diligence exposure.",
+        "risk": "Awful if trapped late or leaked.",
+    },
+    "roadshow": {
+        "name": "Investor Roadshow",
+        "public": "Pushes market sentiment and gives a better read on the exit window.",
+        "private": "Adds an exit forecast signal to your private report.",
+        "risk": "Narrative spend without fundamentals can invite scrutiny.",
+    },
+    "blitz_expand": {
+        "name": "Blitz Expand",
+        "public": "Sudden capacity jump and reported growth story.",
+        "private": "Tempo move with stress, risk, and regulatory heat.",
+        "risk": "Debt-funded scale can implode under rate or supply shocks.",
+    },
+    "subsidized_dump": {
+        "name": "Subsidized Dumping",
+        "public": "Steals share and compresses rivals' margins.",
+        "private": "Pays to make low prices look like traction.",
+        "risk": "Hurts trust, margins, and regulatory posture.",
+    },
+    "fake_traction": {
+        "name": "Fake Traction",
+        "public": "Reported growth spike that can open the window.",
+        "private": "Boosts valuation now; creates fake exposure that decays into scandal pressure.",
+        "risk": "Diligence leaks and backlash punish this hard.",
+    },
+    "accelerated_moat": {
+        "name": "Accelerated Moat",
+        "public": "Fast moat signal.",
+        "private": "Moat delay shortened by legal/IP mess.",
+        "risk": "IP shortcuts add diligence risk.",
+    },
+    "hoard": {
+        "name": "Hoard Inputs",
+        "public": "Raises supply pressure and gives inventory safety.",
+        "private": "Can profit from crunches or sell inputs later.",
+        "risk": "Too much hoarding attracts regulators and backlash.",
+    },
+    "sell_inputs": {
+        "name": "Sell Inputs",
+        "public": "Monetizes scarce inventory during tight supply.",
+        "private": "Converts inventory to cash at current input-price markup.",
+        "risk": "Gouging raises scandal and regulatory heat.",
+    },
+    "diligence_leak": {
+        "name": "Diligence Leak",
+        "public": "Targets a rival's hidden dirt.",
+        "private": "Punishes fake/high-risk targets; backfires against clean firms.",
+        "risk": "Bad leak damages your own credibility.",
+    },
+    "lobby": {
+        "name": "Lobby Regulators",
+        "public": "Reduces regulatory heat and builds influence.",
+        "private": "Also hedges regulation once.",
+        "risk": "Costs tempo and can look self-serving.",
+    },
+    "rollup_acquisition": {
+        "name": "Roll-up Acquisition",
+        "public": "Buys instant scale and a consolidation narrative.",
+        "private": "Adds capacity and reported growth; usually financed with toxic paper.",
+        "risk": "Integration risk and toxic debt cliffs arrive later.",
+    },
+    "exit_prepare": {
+        "name": "Prepare Exit",
+        "public": "Signals banker process and exit readiness.",
+        "private": "Required for clean exit_now outside emergency exits.",
+        "risk": "Telegraphs intent.",
+    },
+    "exit_now": {
+        "name": "Exit Now",
+        "public": "Locks valuation and leaves the game.",
+        "private": "Prepared exits avoid the emergency haircut.",
+        "risk": "Leaving too early caps upside; dirty emergency exits get discounted.",
+    },
+}
+
+
 @dataclass
 class _TurnEffect:
     appeal_bonus: float = 0.0
@@ -75,64 +205,142 @@ class ExitWindowGame:
             capital_heat=self.config.initial_capital_heat,
             regulatory_heat=self.config.initial_regulatory_heat,
             public_trust=self.config.initial_public_trust,
+            market_sentiment=self.config.initial_market_sentiment,
+            investor_appetite=self.config.initial_investor_appetite,
+            rate_environment=self.config.initial_rate_environment,
+            buyer_diligence=self.config.initial_buyer_diligence,
             exit_window_score=self.config.initial_exit_window_score,
         )
         self.action_log: list[dict[str, Any]] = []
         self.window_state_history: list[tuple[int, str, float]] = []
+        self.market_history: list[dict[str, Any]] = []
         self.last_resolved_event: str | None = None
         self._defaults_this_turn = 0
         self._previous_reported_total = self.world.demand_base
         self._last_reported_growth = 1.0
 
     def legal_actions(self, player_id: str) -> list[ActionOption]:
+        return [option for option in self.action_options(player_id) if option.legal]
+
+    def action_options(self, player_id: str, include_unavailable: bool = False) -> list[ActionOption]:
+        p = self._player(player_id)
+        options = [self._action_option(player_id, action) for action in VALID_ACTIONS]
+        if include_unavailable:
+            return options
+        return [option for option in options if option.legal]
+
+    def _action_option(self, player_id: str, action: str) -> ActionOption:
+        p = self._player(player_id)
+        legal, reason = self._action_legality(player_id, action)
+        text = ACTION_TEXT[action]
+        targets: tuple[str, ...] = ()
+        categories: tuple[str, ...] = ()
+        postures: tuple[str, ...] = PRICE_POSTURES
+        emergency = False
+        if action == "hedge":
+            categories = HEDGE_CATEGORIES
+        elif action == "subsidized_dump":
+            postures = ("dump", "discount")
+        elif action == "diligence_leak":
+            targets = tuple(pid for pid in self.player_order if pid != player_id and not self.players[pid].exited)
+        elif action == "exit_now" and legal and not p.prepared_exit:
+            emergency = True
+        return ActionOption(
+            action=action,
+            display_name=text["name"],
+            cost=self._action_cost(action),
+            requirements=self._action_requirements(action),
+            public_effect_summary=text["public"],
+            private_effect_summary=text["private"],
+            risk_warning=text["risk"],
+            postures=postures,
+            categories=categories,
+            targets=targets,
+            emergency=emergency,
+            legal=legal,
+            reason=reason,
+        )
+
+    def _action_legality(self, player_id: str, action: str) -> tuple[bool, str]:
         p = self._player(player_id)
         if p.exited:
-            return []
-
-        options: list[ActionOption] = [
-            ActionOption("stabilize"),
-            ActionOption("clean_capital"),
-            ActionOption("toxic_capital"),
-        ]
-        if p.cash >= self.config.expand_cost:
-            options.append(ActionOption("expand"))
-        if p.cash >= self.config.product_cost and p.quality < 6:
-            options.append(ActionOption("product"))
-        if p.cash >= self.config.brand_cost and p.brand < 7:
-            options.append(ActionOption("brand"))
-        if p.cash >= self.config.patent_cost:
-            options.append(ActionOption("patent"))
-        if p.cash >= self.config.hire_cost_per_wage * self.world.wage_level and p.team < 7:
-            options.append(ActionOption("hire"))
-        if p.cash >= self.config.hedge_cost:
-            options.append(ActionOption("hedge", categories=HEDGE_CATEGORIES))
-        if p.cash >= self.config.blitz_cost:
-            options.append(ActionOption("blitz_expand"))
-        if p.cash >= self.config.subsidized_dump_cost:
-            options.append(ActionOption("subsidized_dump", postures=("dump", "discount")))
-        if p.cash >= self.config.fake_traction_cost:
-            options.append(ActionOption("fake_traction"))
-        if p.cash >= self.config.accelerated_moat_cost:
-            options.append(ActionOption("accelerated_moat"))
-        if p.cash >= self.config.hoard_units * self.world.input_cost:
-            options.append(ActionOption("hoard"))
-        if p.inventory >= self.config.sell_inputs_units:
-            options.append(ActionOption("sell_inputs"))
-        if p.cash >= self.config.diligence_leak_cost:
-            targets = tuple(pid for pid in self.player_order if pid != player_id and not self.players[pid].exited)
-            if targets:
-                options.append(ActionOption("diligence_leak", targets=targets))
-        if p.cash >= self.config.lobby_cost:
-            options.append(ActionOption("lobby"))
-
+            return False, "player already exited"
         state = self.exit_window_state()
-        if state in {"opening", "open", "frothy"}:
-            options.append(ActionOption("exit_prepare"))
-        if p.prepared_exit and state != "closed":
-            options.append(ActionOption("exit_now"))
-        elif self.config.allow_emergency_exit and state in {"open", "frothy"}:
-            options.append(ActionOption("exit_now", emergency=True))
-        return options
+        cash_checks = {
+            "expand": self.config.expand_cost,
+            "product": self.config.product_cost,
+            "brand": self.config.brand_cost,
+            "patent": self.config.patent_cost,
+            "hire": self.config.hire_cost_per_wage * self.world.wage_level,
+            "hedge": self.config.hedge_cost,
+            "blitz_expand": self.config.blitz_cost,
+            "subsidized_dump": self.config.subsidized_dump_cost,
+            "fake_traction": self.config.fake_traction_cost,
+            "accelerated_moat": self.config.accelerated_moat_cost,
+            "hoard": self.config.hoard_units * self.world.input_cost,
+            "diligence_leak": self.config.diligence_leak_cost,
+            "lobby": self.config.lobby_cost,
+            "roadshow": self.config.roadshow_cost,
+            "rollup_acquisition": self.config.rollup_cost,
+        }
+        if action in cash_checks and p.cash < cash_checks[action]:
+            return False, f"needs cash >= {cash_checks[action]:.1f}"
+        if action == "product" and p.quality >= 6:
+            return False, "quality is already capped"
+        if action == "brand" and p.brand >= 7:
+            return False, "brand is already capped"
+        if action == "hire" and p.team >= 7:
+            return False, "team is already capped"
+        if action == "sell_inputs" and p.inventory < self.config.sell_inputs_units:
+            return False, f"needs inventory >= {self.config.sell_inputs_units}"
+        if action == "diligence_leak" and not any(pid != player_id and not other.exited for pid, other in self.players.items()):
+            return False, "no active target"
+        if action == "exit_prepare" and state not in {"opening", "open", "frothy"}:
+            return False, "exit window is closed"
+        if action == "exit_now":
+            if p.prepared_exit and state != "closed":
+                return True, "prepared and window is available"
+            if self.config.allow_emergency_exit and state in {"open", "frothy"}:
+                return True, "emergency exit is available with penalty"
+            return False, "prepare first or wait for open/frothy window"
+        return True, "legal"
+
+    def _action_cost(self, action: str) -> str:
+        costs = {
+            "expand": self.config.expand_cost,
+            "product": self.config.product_cost,
+            "brand": self.config.brand_cost,
+            "patent": self.config.patent_cost,
+            "hire": self.config.hire_cost_per_wage * self.world.wage_level,
+            "hedge": self.config.hedge_cost,
+            "blitz_expand": self.config.blitz_cost,
+            "subsidized_dump": self.config.subsidized_dump_cost,
+            "fake_traction": self.config.fake_traction_cost,
+            "accelerated_moat": self.config.accelerated_moat_cost,
+            "hoard": self.config.hoard_units * self.world.input_cost,
+            "diligence_leak": self.config.diligence_leak_cost,
+            "lobby": self.config.lobby_cost,
+            "roadshow": self.config.roadshow_cost,
+            "rollup_acquisition": self.config.rollup_cost,
+        }
+        if action == "clean_capital":
+            return f"adds {self.config.clean_debt:.0f} clean debt"
+        if action == "toxic_capital":
+            return f"adds {self.config.toxic_debt:.0f} toxic debt"
+        if action == "sell_inputs":
+            return f"{self.config.sell_inputs_units} inventory"
+        return f"{costs[action]:.1f} cash" if action in costs else "none"
+
+    def _action_requirements(self, action: str) -> tuple[str, ...]:
+        requirements = {
+            "hedge": ("choose category",),
+            "subsidized_dump": ("posture must be dump or discount",),
+            "sell_inputs": (f"inventory >= {self.config.sell_inputs_units}",),
+            "diligence_leak": ("choose active target",),
+            "exit_prepare": ("exit window opening/open/frothy",),
+            "exit_now": ("prepared exit or emergency open/frothy window",),
+        }
+        return requirements.get(action, ())
 
     def validate_order(self, order: Order) -> None:
         if order.action not in VALID_ACTIONS:
@@ -185,6 +393,7 @@ class ExitWindowGame:
         self._update_exit_window(resolved_event)
         self._resolve_exit_actions(full_orders)
         self._queue_next_event()
+        self._record_market_state(resolved_event)
         self._clear_used_hedges(resolved_event)
         self.last_resolved_event = resolved_event
         return self._report(resolved_event)
@@ -206,22 +415,26 @@ class ExitWindowGame:
         report_discount = max(
             0.25,
             1.0
-            - p.risk * self.config.fake_reported_discount_per_risk
+            - p.risk * self.config.fake_reported_discount_per_risk * (0.7 + self.world.buyer_diligence / 8.0)
             - p.diligence_hits * 0.16,
         )
-        clean_survivor_bonus = 6.0 if p.default_count == 0 and p.risk <= 1.5 and p.stress <= 1.5 else 0.0
+        clean_survivor_bonus = 16.0 if p.default_count == 0 and p.risk <= 1.5 and p.stress <= 1.5 else 0.0
+        reported_weight = 1.6 + self.world.investor_appetite * 0.12
+        inventory_option_value = p.inventory * max(0.5, self.world.input_cost * 0.45)
         enterprise = (
             10.0
             + p.cash
-            + recent_real * 4.0
-            + recent_reported * report_discount * 2.25
+            + recent_real * 3.6
+            + recent_reported * report_discount * reported_weight
             + p.total_real_units * 0.18
             + p.capacity * 1.0
             + p.quality * 3.0
             + p.brand * 3.0
             + p.team * 1.5
-            + p.moat * 4.0
-            + p.influence
+            + p.moat * 2.0
+            + p.influence * 2.2
+            + p.opponents_exposed * 10.0
+            + inventory_option_value
             + clean_survivor_bonus
         )
         state = self.exit_window_state()
@@ -235,11 +448,12 @@ class ExitWindowGame:
         enterprise *= window_mult * (1.0 + p.moat * self.config.moat_multiplier)
         penalties = (
             p.clean_debt * 0.65
-            + p.toxic_debt * 1.35
+            + p.toxic_debt * 1.1
             + p.risk * 3.0
             + p.stress * 5.0
             + p.default_count * 18.0
             + p.diligence_hits * self.config.diligence_exit_penalty
+            + self.world.scandal_pressure * p.risk * 0.25
         )
         score = enterprise - penalties
         if emergency_exit:
@@ -264,7 +478,9 @@ class ExitWindowGame:
 
     def _mature_delayed_effects(self) -> None:
         for p in self.players.values():
+            prior_fake = p.fake_exposure
             p.fake_exposure *= self.config.fake_traction_decay
+            self.world.scandal_pressure += max(0.0, prior_fake - p.fake_exposure) * self.config.fake_scandal_lag
             matured = 0
             next_pending: list[int] = []
             for turns in p.pending_moats:
@@ -300,12 +516,15 @@ class ExitWindowGame:
             elif order.action == "product":
                 p.cash -= self.config.product_cost
                 p.quality = min(6, p.quality + 1)
+                self.world.public_trust += 0.12
             elif order.action == "brand":
                 p.cash -= self.config.brand_cost
                 p.brand = min(7, p.brand + 1)
+                self.world.market_sentiment += 0.16
             elif order.action == "patent":
                 p.cash -= self.config.patent_cost
                 p.pending_moats.append(self.config.patent_delay)
+                self.world.investor_appetite += 0.08
             elif order.action == "hire":
                 p.cash -= self.config.hire_cost_per_wage * self.world.wage_level
                 p.team = min(7, p.team + 1)
@@ -320,12 +539,30 @@ class ExitWindowGame:
                 p.cash += self.config.clean_cash
                 p.clean_debt += self.config.clean_debt
                 self.world.capital_heat += 1.0
+                self.world.investor_appetite += 0.25
             elif order.action == "toxic_capital":
                 p.cash += self.config.toxic_cash
                 p.toxic_debt += self.config.toxic_debt
                 p.risk += self.config.toxic_risk
                 p.stress += self.config.toxic_stress
                 self.world.capital_heat += 2.0
+                self.world.investor_appetite += 0.75
+                self.world.market_sentiment += 0.35
+                self.world.scandal_pressure += 0.15
+            elif order.action == "roadshow":
+                p.cash -= self.config.roadshow_cost
+                p.influence = min(7, p.influence + 1)
+                self.world.market_sentiment += self.config.roadshow_sentiment
+                self.world.investor_appetite += 0.35
+                forecast = self.world.exit_window_score + self.world.exit_window_trend + self.config.roadshow_forecast_bonus
+                if forecast >= self.config.exit_frothy_min:
+                    p.exit_forecast = "frothy soon"
+                elif forecast >= self.config.exit_open_min:
+                    p.exit_forecast = "open soon"
+                elif forecast >= self.config.exit_opening_min:
+                    p.exit_forecast = "opening soon"
+                else:
+                    p.exit_forecast = "closed unless sentiment improves"
             elif order.action == "blitz_expand":
                 p.cash -= self.config.blitz_cost
                 p.capacity += self.config.blitz_capacity_gain
@@ -333,13 +570,17 @@ class ExitWindowGame:
                 p.stress += self.config.blitz_stress
                 self.world.regulatory_heat += 1.0
                 self.world.capital_heat += 0.5
+                self.world.market_sentiment += 0.25
+                self.world.scandal_pressure += 0.2
             elif order.action == "subsidized_dump":
                 p.cash -= self.config.subsidized_dump_cost
-                p.risk += 0.7
+                p.risk += 0.4
                 effects[p.player_id].appeal_bonus += self.config.subsidized_dump_appeal_bonus
                 effects[p.player_id].margin_penalty_per_unit += self.config.subsidized_dump_margin_penalty
-                self.world.public_trust -= 0.6
-                self.world.regulatory_heat += 0.7
+                self.world.public_trust -= 0.35
+                self.world.regulatory_heat += 0.45
+                self.world.market_sentiment += 0.15
+                self.world.scandal_pressure += 0.2
             elif order.action == "fake_traction":
                 p.cash -= self.config.fake_traction_cost
                 fake_units = self.config.fake_traction_units + p.brand + p.capacity * 0.25
@@ -347,18 +588,24 @@ class ExitWindowGame:
                 p.fake_exposure += 2.0
                 p.risk += self.config.fake_traction_risk
                 self.world.capital_heat += 0.5
+                self.world.market_sentiment += 0.9
+                self.world.investor_appetite += 0.65
+                self.world.scandal_pressure += 0.25
                 self.world.public_trust -= 0.2
             elif order.action == "accelerated_moat":
                 p.cash -= self.config.accelerated_moat_cost
                 p.pending_moats.append(self.config.accelerated_moat_delay)
                 p.risk += self.config.accelerated_moat_risk
                 self.world.regulatory_heat += 0.3
+                self.world.scandal_pressure += 0.15
             elif order.action == "hoard":
                 p.cash -= self.config.hoard_units * self.world.input_cost
                 p.inventory += self.config.hoard_units
                 p.risk += self.config.hoard_risk
                 self.world.input_cost += self.config.hoard_supply_pressure
+                self.world.supply_pressure += 1.2
                 self.world.regulatory_heat += 1.0
+                self.world.scandal_pressure += 0.25
             elif order.action == "sell_inputs":
                 sold = min(self.config.sell_inputs_units, p.inventory)
                 p.inventory -= sold
@@ -367,6 +614,7 @@ class ExitWindowGame:
                 effects[p.player_id].sold_inputs_revenue += revenue
                 self.world.public_trust -= 0.2
                 self.world.regulatory_heat += 0.4
+                self.world.scandal_pressure += 0.2
             elif order.action == "diligence_leak":
                 p.cash -= self.config.diligence_leak_cost
                 p.risk += 0.2
@@ -376,6 +624,18 @@ class ExitWindowGame:
                 p.influence = min(7, p.influence + 1)
                 p.hedges.add("regulation")
                 self.world.regulatory_heat = max(0.0, self.world.regulatory_heat - self.config.lobby_regulatory_reduction)
+                self.world.buyer_diligence = max(0.0, self.world.buyer_diligence - 0.35)
+            elif order.action == "rollup_acquisition":
+                p.cash -= self.config.rollup_cost
+                p.capacity += self.config.rollup_capacity_gain
+                p.team = min(7, p.team + 1)
+                p.toxic_debt += self.config.rollup_toxic_debt
+                p.risk += self.config.rollup_risk
+                effects[p.player_id].reported_bonus += self.config.rollup_reported_units
+                self.world.capital_heat += 1.0
+                self.world.investor_appetite += 0.7
+                self.world.market_sentiment += 0.45
+                self.world.scandal_pressure += 0.45
             elif order.action in {"exit_prepare", "exit_now"}:
                 pass
         for attacker_id, target_id in leaks:
@@ -395,14 +655,19 @@ class ExitWindowGame:
             target.brand = max(0, target.brand - self.config.diligence_leak_brand_penalty)
             target.risk += self.config.diligence_leak_risk_penalty
             target.diligence_hits += 1
+            attacker.opponents_exposed += 1
             attacker.influence = min(7, attacker.influence + 1)
             self.world.regulatory_heat += 0.8
+            self.world.scandal_pressure += min(2.0, dirt * 0.18)
+            self.world.public_trust -= 0.25
+            self.world.buyer_diligence += 0.45
         else:
             attacker.brand = max(0, attacker.brand - 1)
             attacker.risk += 1.0
             attacker.stress += 0.5
             self.world.public_trust -= 0.3
             self.world.regulatory_heat += 0.4
+            self.world.scandal_pressure += 0.1
 
     def _resolve_queued_event(self) -> str | None:
         event = self.world.queued_event
@@ -412,8 +677,12 @@ class ExitWindowGame:
         self.world.event_history.append(event)
         if event == "rate_shock":
             self.world.capital_heat = max(0.0, self.world.capital_heat - 2.0)
+            self.world.rate_environment += 1.0
+            self.world.investor_appetite -= 1.0
         elif event == "regulatory_enforcement":
             self.world.regulatory_heat = max(0.0, self.world.regulatory_heat - 3.0)
+            self.world.buyer_diligence += 1.0
+            self.world.scandal_pressure = max(0.0, self.world.scandal_pressure - 0.7)
             for p in self.players.values():
                 if p.exited or "regulation" in p.hedges:
                     continue
@@ -424,16 +693,21 @@ class ExitWindowGame:
                     p.diligence_hits += 1
         elif event == "supply_crunch":
             self.world.input_cost += 1.0
+            self.world.supply_pressure = max(0.0, self.world.supply_pressure - 1.0)
         elif event == "talent_strike":
             self.world.wage_level += 1.0
         elif event == "demand_backlash":
             self.world.public_trust = max(0.0, self.world.public_trust - 1.2)
+            self.world.market_sentiment -= 1.3
+            self.world.investor_appetite -= 0.7
             for p in self.players.values():
                 if p.fake_exposure >= 1.0 and "demand" not in p.hedges:
                     p.brand = max(0, p.brand - 1)
         elif event == "demand_boom":
             self.world.public_trust = min(10.0, self.world.public_trust + 0.4)
             self.world.capital_heat += 0.4
+            self.world.market_sentiment += 0.8
+            self.world.investor_appetite += 0.5
         return event
 
     def _allocate_demand(
@@ -457,6 +731,8 @@ class ExitWindowGame:
             p = self.players[order.player_id]
             posture = self.config.price_postures[order.posture]
             stat_support = 1.0 + p.quality * 0.12 + p.brand * 0.10 + p.moat * 0.18 + p.team * 0.04
+            if p.pending_moats:
+                stat_support *= max(0.55, 1.0 - 0.15 * len(p.pending_moats))
             if order.posture == "premium":
                 if p.quality + p.brand + p.moat < 5:
                     stat_support *= 0.72
@@ -512,6 +788,8 @@ class ExitWindowGame:
             p.inventory -= inventory_used
             input_units = real_units - inventory_used
             input_cost = self.world.input_cost
+            if "supply" not in p.hedges:
+                input_cost += self.world.supply_pressure * self.config.supply_pressure_input_multiplier
             if event == "supply_crunch" and "supply" not in p.hedges:
                 input_cost += self.config.supply_crunch_surcharge
             cogs = input_units * input_cost
@@ -528,6 +806,8 @@ class ExitWindowGame:
             margin_penalty = real_units * effects[p.player_id].margin_penalty_per_unit
             if price_war_active and order.action != "subsidized_dump" and order.posture not in {"dump", "discount"}:
                 margin_penalty += real_units * self.config.price_war_rival_margin_penalty
+            if self.world.supply_pressure >= 2.0 and p.inventory <= 0 and order.action not in {"hoard", "sell_inputs"}:
+                margin_penalty += real_units * self.config.supply_pressure_competitor_penalty
             profit = revenue - cogs - wage_cost - debt_service - margin_penalty
             p.cash += profit
 
@@ -535,7 +815,8 @@ class ExitWindowGame:
                 self.world.public_trust -= 0.15
                 if real_units >= total_units * 0.3:
                     self.world.regulatory_heat += 0.4
-                    p.brand = max(0, p.brand - 1)
+                    if order.action != "subsidized_dump":
+                        p.brand = max(0, p.brand - 1)
             if order.posture == "premium" and real_units > 0:
                 if p.quality + p.brand + p.moat >= 5 and real_units >= max(2, p.capacity // 2):
                     p.brand = min(7, p.brand + 1)
@@ -605,7 +886,13 @@ class ExitWindowGame:
         self.world.capital_heat += actions.count("clean_capital") * 0.1 + actions.count("toxic_capital") * 0.25 - 0.18
         avg_risk = sum(p.risk for p in self.players.values() if not p.exited) / max(1, len(self.players))
         self.world.regulatory_heat += avg_risk * 0.05 + dirty * 0.08 - 0.08
-        self.world.public_trust += 0.04 - dirty * 0.03 - defaults * 0.4
+        self.world.public_trust += 0.05 - dirty * 0.025 - self.world.scandal_pressure * 0.025 - defaults * 0.4
+        self.world.market_sentiment += max(0.0, self._last_reported_growth - 1.0) * 0.35 - self.world.scandal_pressure * 0.035
+        self.world.investor_appetite += max(0.0, self._last_reported_growth - 1.0) * 0.25 - self.world.rate_environment * 0.025 - defaults * 0.3
+        self.world.scandal_pressure = max(0.0, self.world.scandal_pressure - 0.08 + avg_risk * 0.03)
+        self.world.rate_environment = max(0.0, self.world.rate_environment - 0.03 + self.world.capital_heat * 0.01)
+        self.world.buyer_diligence += self.world.scandal_pressure * 0.03 - self.world.investor_appetite * 0.015
+        self.world.supply_pressure += hoards * 0.45 + max(0, expands - 1) * 0.12 - 0.18
 
         if event == "demand_boom":
             self.world.demand_base += 1.0
@@ -619,19 +906,27 @@ class ExitWindowGame:
         self.world.capital_heat = self._clamp(self.world.capital_heat, 0.0, 10.0)
         self.world.regulatory_heat = self._clamp(self.world.regulatory_heat, 0.0, 10.0)
         self.world.public_trust = self._clamp(self.world.public_trust, 0.0, 10.0)
+        self.world.market_sentiment = self._clamp(self.world.market_sentiment, 0.0, 10.0)
+        self.world.investor_appetite = self._clamp(self.world.investor_appetite, 0.0, 10.0)
+        self.world.scandal_pressure = self._clamp(self.world.scandal_pressure, 0.0, 10.0)
+        self.world.rate_environment = self._clamp(self.world.rate_environment, 0.0, 10.0)
+        self.world.buyer_diligence = self._clamp(self.world.buyer_diligence, 0.0, 10.0)
+        self.world.supply_pressure = self._clamp(self.world.supply_pressure, 0.0, 10.0)
         floor = self.config.demand_per_player * max(1, len([p for p in self.players.values() if not p.exited])) * 0.55
         ceiling = self.config.demand_per_player * len(self.players) * 1.8
         self.world.demand_base = self._clamp(self.world.demand_base, floor, ceiling)
 
     def _update_exit_window(self, event: str | None) -> None:
         defaults = self._defaults_this_turn
-        delta = -0.12
+        delta = -0.18
+        delta += (self.world.market_sentiment - 5.0) * 0.18
+        delta += (self.world.investor_appetite - 5.0) * 0.16
+        delta += (self.world.public_trust - 5.0) * 0.09
         if self.world.capital_heat > 4.0:
-            delta += (self.world.capital_heat - 4.0) * 0.22
-        if self.world.public_trust >= 5.0:
-            delta += (self.world.public_trust - 5.0) * 0.13
-        else:
-            delta -= (5.0 - self.world.public_trust) * 0.14
+            delta += (self.world.capital_heat - 4.0) * 0.12
+        delta -= self.world.scandal_pressure * 0.16
+        delta -= max(0.0, self.world.rate_environment - 3.0) * 0.16
+        delta -= max(0.0, self.world.buyer_diligence - 5.0) * 0.10
         if self._last_reported_growth > 1.04:
             delta += min(1.25, (self._last_reported_growth - 1.0) * 2.8)
         if event == "demand_boom":
@@ -646,6 +941,24 @@ class ExitWindowGame:
         self.world.exit_window_trend = delta
         self.world.exit_window_score = self._clamp(self.world.exit_window_score + delta, 0.0, 10.0)
         self.window_state_history.append((self.world.turn, self.exit_window_state(), round(self.world.exit_window_score, 2)))
+
+    def _record_market_state(self, resolved_event: str | None) -> None:
+        self.market_history.append(
+            {
+                "turn": self.world.turn,
+                "exit_window_state": self.exit_window_state(),
+                "exit_window_score": round(self.world.exit_window_score, 2),
+                "market_sentiment": round(self.world.market_sentiment, 2),
+                "investor_appetite": round(self.world.investor_appetite, 2),
+                "public_trust": round(self.world.public_trust, 2),
+                "scandal_pressure": round(self.world.scandal_pressure, 2),
+                "rate_environment": round(self.world.rate_environment, 2),
+                "buyer_diligence": round(self.world.buyer_diligence, 2),
+                "supply_pressure": round(self.world.supply_pressure, 2),
+                "resolved_event": resolved_event,
+                "queued_event": self.world.queued_event,
+            }
+        )
 
     def _resolve_exit_actions(self, orders: list[Order]) -> None:
         state = self.exit_window_state()
@@ -676,12 +989,12 @@ class ExitWindowGame:
         avg_risk = sum(p.risk for p in active) / n
         fake_pressure = sum(p.fake_exposure for p in active) / n
         pressures = {
-            "rate_shock": self.world.capital_heat + total_debt / (12.0 * n),
-            "regulatory_enforcement": self.world.regulatory_heat + avg_risk * 0.6,
-            "supply_crunch": self.world.input_cost + total_inventory / (5.0 * n),
+            "rate_shock": self.world.capital_heat + self.world.rate_environment + total_debt / (12.0 * n),
+            "regulatory_enforcement": self.world.regulatory_heat + self.world.scandal_pressure * 0.7 + avg_risk * 0.6,
+            "supply_crunch": self.world.input_cost + self.world.supply_pressure + total_inventory / (7.0 * n),
             "talent_strike": self.world.wage_level + total_team / (3.0 * n),
-            "demand_backlash": (10.0 - self.world.public_trust) + fake_pressure,
-            "demand_boom": self.world.public_trust + self.world.capital_heat * 0.35 + max(0.0, self._last_reported_growth - 1.0),
+            "demand_backlash": (10.0 - self.world.public_trust) + self.world.scandal_pressure + fake_pressure,
+            "demand_boom": self.world.market_sentiment + self.world.investor_appetite * 0.55 + max(0.0, self._last_reported_growth - 1.0) - self.world.scandal_pressure * 0.3,
         }
         if self.world.event_history:
             pressures[self.world.event_history[-1]] -= 1.2
@@ -710,11 +1023,13 @@ class ExitWindowGame:
         )
 
     def public_report(self, resolved_event: str | None = None) -> dict[str, Any]:
+        reported_total = max(1.0, sum(p.last_reported_units for p in self.players.values()))
         return {
             "world": {
                 **self.world.to_dict(),
                 "exit_window_state": self.exit_window_state(),
                 "resolved_event": resolved_event,
+                "market_narrative": self._market_narrative(),
             },
             "players": {
                 pid: {
@@ -724,13 +1039,17 @@ class ExitWindowGame:
                     "team": p.team,
                     "moat": p.moat,
                     "influence": p.influence,
-                    "clean_debt": round(p.clean_debt, 2),
-                    "toxic_debt": round(p.toxic_debt, 2),
+                    "debt_band": self._band(p.clean_debt + p.toxic_debt, (8, 20, 36), ("light", "moderate", "heavy", "distressed")),
                     "cash_band": self._band(p.cash, (0, 6, 14, 26), ("broke", "low", "ok", "strong", "flush")),
                     "stress_band": self._band(p.stress, (1, 3, 5), ("calm", "strained", "high", "critical")),
                     "risk_band": self._band(p.risk, (1.5, 3.5, 6.0), ("low", "medium", "high", "toxic")),
                     "inventory_band": self._band(p.inventory, (1, 4, 8), ("empty", "light", "stocked", "heavy")),
                     "last_reported_units": round(p.last_reported_units, 2),
+                    "reported_growth_signal": self._growth_signal(p.reported_history),
+                    "market_share_estimate": round(p.last_reported_units / reported_total, 2),
+                    "reputation": self._band(p.brand + p.quality + p.moat - p.diligence_hits, (3, 6, 9), ("fragile", "credible", "strong", "commanding")),
+                    "visible_scandals": p.diligence_hits,
+                    "known_raises": self._band(p.clean_debt + p.toxic_debt, (0, 10, 25), ("none", "some", "large", "aggressive")),
                     "exited": p.exited,
                     "exit_score": p.exit_score,
                     "prepared_exit": p.prepared_exit,
@@ -746,6 +1065,7 @@ class ExitWindowGame:
         return {
             "player": p.to_dict(),
             "legal_actions": [option.to_dict() for option in self.legal_actions(player_id)],
+            "all_actions": [option.to_dict() for option in self.action_options(player_id, include_unavailable=True)],
             "last_financials": {
                 "real_units": p.last_real_units,
                 "reported_units": p.last_reported_units,
@@ -762,6 +1082,33 @@ class ExitWindowGame:
                 if pid != player_id
             },
         }
+
+    def _market_narrative(self) -> str:
+        if self.world.scandal_pressure >= 6:
+            return "scandal cycle"
+        if self.world.rate_environment >= 6:
+            return "rate anxiety"
+        if self.world.supply_pressure >= 5:
+            return "supply squeeze"
+        if self.world.market_sentiment >= 7 and self.world.investor_appetite >= 7:
+            return "frothy buyers"
+        if self.world.public_trust >= 7:
+            return "quality bid"
+        return "mixed market"
+
+    @staticmethod
+    def _growth_signal(values: Sequence[float | int]) -> str:
+        if len(values) < 2:
+            return "unproven"
+        prior = max(1.0, float(values[-2]))
+        growth = float(values[-1]) / prior
+        if growth >= 1.5:
+            return "explosive"
+        if growth >= 1.15:
+            return "growing"
+        if growth <= 0.75:
+            return "shrinking"
+        return "flat"
 
     @staticmethod
     def _band(value: float, cuts: tuple[float, ...], labels: tuple[str, ...]) -> str:

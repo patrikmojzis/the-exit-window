@@ -64,3 +64,6 @@ No hard mismatch found in this playtest. The `include_unavailable=true` query wo
 
 The main ergonomic issue is size: resolve/history reports include repeated full action metadata under private reports. That is useful for agents on a turn, but noisy for logs. Add `?compact=true` or split action metadata out.
 
+## V4 Addendum
+
+V4 fixes the main API timing gaps. Legal actions now expose `stage`, `turns_remaining`, `expected_haircut`, `requires`, `posture_effects`, and clearer `risk_warning` text. `hedge` names the queued event category, `sell_inputs` states its conversion basis, and public/private reports include buyer-process stage without leaking exact private haircut components. `/history?compact=true` now includes submitted orders plus compact public reports for replay.

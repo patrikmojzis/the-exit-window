@@ -1,4 +1,4 @@
-"""The Exit Window V1 deterministic engine."""
+"""The Exit Window V4 deterministic engine."""
 
 from .config import GameConfig
 from .engine import ExitWindowGame

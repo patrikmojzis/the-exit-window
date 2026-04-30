@@ -1,6 +1,6 @@
 # The Exit Window
 
-Pure Python V3 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about buying timing with liabilities and escaping before diligence catches up.
+Pure Python V4 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about buying timing with liabilities and escaping before diligence catches up.
 
 No UI yet. This repo is the economy probe: deterministic engine, bot harness, tests, and generated balance report.
 
@@ -65,6 +65,7 @@ The API is standard-library HTTP, not FastAPI, to keep agent experiments depende
 - `POST /games/{game_id}/players/{player_id}/orders`
 - `POST /games/{game_id}/resolve`
 - `GET /games/{game_id}/history`
+- `GET /games/{game_id}/history?compact=true`
 - `POST /simulations`
 
 Example:
@@ -108,7 +109,13 @@ print({"history_len": len(get(f"/games/{game_id}/history")["history"])})
 PY
 ```
 
-Expected shape: created payload has `game_id`, `players`, and `public`; legal actions contain `action_id`, cost, requirements, effect summaries, risk warning, and legality; resolved turns contain `turn`, public/private reports, resolved event, and next warning.
+Expected shape: created payload has `game_id`, `players`, and `public`; legal actions contain `action_id`, cost, `requirements`, `requires`, effect summaries, `stage`, `turns_remaining`, `expected_haircut`, `posture_effects`, risk warning, and legality; resolved turns contain `turn`, public/private reports, resolved event, and next warning.
+
+## V4 Exit Rules
+
+`term_sheet` starts a buyer process: `exclusive -> diligence -> closeable -> expired`. The stage durations are 1, 1, and 2 turns. `exit_now` needs `buyer_process_stage == "closeable"` plus an `open` or `frothy` exit window. Frothy emergency exits remain legal, but take a 0.55 score penalty.
+
+Exit valuation now gets a diligence haircut from operating history, utilization, fundamentals, window patience, process stage, risk, stress, toxic debt, buyer diligence, and prior diligence hits. A term sheet gives access to timing, not a flat score bonus.
 
 ## Use The Engine
 
@@ -138,7 +145,7 @@ print(report.private["a"])
 - `exit_window/sim.py` - rotating 6-player simulation harness and report writer.
 - `exit_window/api.py` - local JSON API for agent play.
 - `tests/test_engine.py` - required behavior coverage.
-- `balance_report.md` - latest 500-game smoke report.
+- `balance_report.md` - latest 400-game smoke report.
 - `balance_snapshots.md` - smaller multi-seed regression snapshots.
 - `DECISIONS.md` - formulas, simplifications, and balance notes.
 
@@ -157,4 +164,4 @@ The harness samples 6 bots from 8 archetypes each game by deterministic seed, be
 
 ## Current Balance Read
 
-The latest generated report intentionally calls out remaining balance smells. V3 is playable for agents, not solved.
+The latest generated report intentionally calls out remaining balance smells. V4 is playable for agents, not solved.

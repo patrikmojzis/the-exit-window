@@ -49,3 +49,6 @@ Regulator: finally has an “aha” path: do not leak blindly, target the dirty 
 4. Give hoarder a stronger endgame: `sell_all_inputs`, monopoly premium, or inventory-backed exit value, with clear risk.
 5. Put submitted orders into `/history` and add a compact report mode that omits repeated full legal-action metadata.
 
+## V4 Addendum
+
+The live 2-player mirror failure was `product -> expand -> term_sheet -> exit_now`: both agents could convert a thin clean company into a full-value early tie. V4 fixes that by making `term_sheet` start a staged buyer process and by applying an exit-depth haircut. The new expected outcome is: turn-3 `exit_now` is illegal, closeable exits arrive later, and thin closes are discounted. This makes the next live match more about building value, manipulating narrative, and surviving diligence than simply grabbing the first hot window.

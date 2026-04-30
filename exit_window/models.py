@@ -55,10 +55,15 @@ class ActionOption:
     emergency: bool = False
     legal: bool = True
     reason: str = "legal"
+    stage: str | None = None
+    turns_remaining: int | None = None
+    expected_haircut: float | None = None
+    posture_effects: dict[str, dict[str, object]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["action_id"] = self.action
+        data["requires"] = self.requirements
         return data
 
 
@@ -106,6 +111,12 @@ class PlayerState:
     exit_score: float | None = None
     exit_turn: int | None = None
     prepared_exit: bool = False
+    buyer_process_stage: str = "none"
+    buyer_process_turns_remaining: int = 0
+    buyer_process_entered_turn: int | None = None
+    buyer_process_expires_turn: int | None = None
+    exit_haircut_last: float | None = None
+    exit_readiness_last: float | None = None
     pending_moats: list[int] = field(default_factory=list)
     hedges: set[str] = field(default_factory=set)
     fake_exposure: float = 0.0
@@ -148,6 +159,8 @@ class WorldState:
     exit_window_trend: float = 0.0
     queued_event: str | None = None
     event_history: list[str] = field(default_factory=list)
+    exit_window_open_since_turn: int | None = None
+    exit_window_open_turns: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

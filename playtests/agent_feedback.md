@@ -62,3 +62,6 @@ Confusing or missing: diligence leak odds/effect were vague. The role wanted sha
 
 Unavailable actions: clear.
 
+## V4 Addendum
+
+V4 should reduce agent confusion around exit timing. Agents can now see buyer-process stage, remaining turns, expected haircut, posture effects, hedge category, and compact history orders directly in JSON. The remaining weak spot for future playtests is not legibility; it is whether price-war/dumping has enough payoff for a human or agent to choose it outside a gimmick line.

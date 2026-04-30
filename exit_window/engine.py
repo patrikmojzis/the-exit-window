@@ -94,8 +94,8 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
     "term_sheet": {
         "name": "Lock Term Sheet",
         "public": "Starts exclusive buyer talks and makes an exit window easier to use.",
-        "private": "Prepared exit plus a short-lived score boost if you exit before it expires.",
-        "risk": "Costs tempo and can strand you if the market snaps shut.",
+        "private": "Starts a staged buyer process: exclusive, diligence, then closeable.",
+        "risk": "Costs tempo and can strand you if the market snaps shut before close.",
     },
     "blitz_expand": {
         "name": "Blitz Expand",
@@ -160,8 +160,8 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
     "exit_now": {
         "name": "Exit Now",
         "public": "Locks valuation and leaves the game.",
-        "private": "Prepared exits avoid the emergency haircut.",
-        "risk": "Leaving too early caps upside; dirty emergency exits get discounted.",
+        "private": "Requires a closeable buyer process unless the window is frothy enough for emergency exit.",
+        "risk": "Thin or dirty companies get discounted by diligence.",
     },
 }
 
@@ -239,32 +239,52 @@ class ExitWindowGame:
         p = self._player(player_id)
         legal, reason = self._action_legality(player_id, action)
         text = ACTION_TEXT[action]
+        risk_warning = text["risk"]
+        private_summary = text["private"]
         targets: tuple[str, ...] = ()
         categories: tuple[str, ...] = ()
         postures: tuple[str, ...] = PRICE_POSTURES
         emergency = False
         if action == "hedge":
             categories = HEDGE_CATEGORIES
+            if self.world.queued_event:
+                risk_warning = f"{risk_warning} Current warning {self.world.queued_event} maps to hedge category {EVENT_CATEGORIES[self.world.queued_event]}."
         elif action == "subsidized_dump":
             postures = ("dump", "discount")
         elif action == "diligence_leak":
             targets = tuple(pid for pid in self.player_order if pid != player_id and not self.players[pid].exited)
-        elif action == "exit_now" and legal and not p.prepared_exit:
-            emergency = True
+        elif action == "sell_inputs":
+            private_summary = f"Sells {self.config.sell_inputs_units} inventory at input_cost * sell_inputs_markup."
+        elif action == "exit_now":
+            emergency = legal and not self._buyer_process_can_close(p)
+            haircut = self._exit_haircut(player_id)[0]
+            if self._buyer_process_can_close(p) and self.exit_window_state() in {"open", "frothy"}:
+                risk_warning = f"Closeable stage exit; current expected diligence haircut is {haircut:.2f}."
+            elif emergency:
+                risk_warning = f"Frothy emergency exit; severe {self.config.emergency_exit_penalty:.2f} penalty plus expected haircut {haircut:.2f}."
+            else:
+                risk_warning = f"Requires closeable buyer process plus open/frothy window; current stage is {p.buyer_process_stage} and expected haircut is {haircut:.2f}."
+        stage = p.buyer_process_stage if action in {"term_sheet", "exit_now"} else None
+        turns_remaining = p.buyer_process_turns_remaining if action in {"term_sheet", "exit_now"} else None
+        expected_haircut = self._exit_haircut(player_id)[0] if action in {"term_sheet", "exit_now"} else None
         return ActionOption(
             action=action,
             display_name=text["name"],
             cost=self._action_cost(action),
             requirements=self._action_requirements(action),
             public_effect_summary=text["public"],
-            private_effect_summary=text["private"],
-            risk_warning=text["risk"],
+            private_effect_summary=private_summary,
+            risk_warning=risk_warning,
             postures=postures,
             categories=categories,
             targets=targets,
             emergency=emergency,
             legal=legal,
             reason=reason,
+            stage=stage,
+            turns_remaining=turns_remaining,
+            expected_haircut=expected_haircut,
+            posture_effects=self._posture_effect_metadata(),
         )
 
     def _action_legality(self, player_id: str, action: str) -> tuple[bool, str]:
@@ -309,14 +329,14 @@ class ExitWindowGame:
         if action == "term_sheet":
             if state not in {"opening", "open", "frothy"}:
                 return False, "exit window is closed"
-            if p.term_sheet_turns > 0:
-                return False, "term sheet already active"
+            if p.buyer_process_stage != "none":
+                return False, "buyer process already active"
         if action == "exit_now":
-            if p.prepared_exit and state != "closed":
-                return True, "prepared and window is available"
-            if self.config.allow_emergency_exit and state in {"open", "frothy"}:
-                return True, "emergency exit is available with penalty"
-            return False, "prepare first or wait for open/frothy window"
+            if self._buyer_process_can_close(p) and state in {"open", "frothy"}:
+                return True, "buyer process closeable and window available"
+            if self.config.allow_emergency_exit and state == "frothy":
+                return True, "frothy emergency exit with severe haircut"
+            return False, "buyer process is not closeable or window is not open/frothy"
         return True, "legal"
 
     def _action_cost(self, action: str) -> str:
@@ -353,9 +373,13 @@ class ExitWindowGame:
             "subsidized_dump": ("posture must be dump or discount",),
             "sell_inputs": (f"inventory >= {self.config.sell_inputs_units}",),
             "diligence_leak": ("choose active target",),
-            "term_sheet": ("exit window opening/open/frothy", "no active term sheet"),
+            "term_sheet": ("exit window opening/open/frothy", "no active buyer process"),
             "exit_prepare": ("exit window opening/open/frothy",),
-            "exit_now": ("prepared exit or emergency open/frothy window",),
+            "exit_now": (
+                "buyer_process_stage == closeable",
+                "exit window open/frothy",
+                f"emergency exit only in frothy, with {self.config.emergency_exit_penalty:.2f} penalty",
+            ),
         }
         return requirements.get(action, ())
 
@@ -409,6 +433,7 @@ class ExitWindowGame:
         self._update_world_pressure(full_orders, resolved_event)
         self._update_exit_window(resolved_event)
         self._resolve_exit_actions(full_orders)
+        self._advance_buyer_processes()
         self._queue_next_event()
         self._record_market_state(resolved_event)
         self._clear_used_hedges(resolved_event)
@@ -439,7 +464,7 @@ class ExitWindowGame:
             - p.risk * self.config.fake_reported_discount_per_risk * (0.7 + self.world.buyer_diligence / 8.0)
             - p.diligence_hits * 0.16,
         )
-        clean_survivor_bonus = 8.0 if p.default_count == 0 and p.risk <= 1.5 and p.stress <= 1.5 else 0.0
+        clean_survivor_bonus = 3.0 if p.default_count == 0 and p.risk <= 1.5 and p.stress <= 1.5 else 0.0
         bad_market_survivor_bonus = (
             8.0
             if self.exit_window_state() in {"closed", "closing"} and p.default_count == 0 and p.risk <= 1.5
@@ -454,16 +479,15 @@ class ExitWindowGame:
             + recent_reported * report_discount * reported_weight
             + p.total_real_units * 0.18
             + p.capacity * 1.0
-            + p.quality * 3.0
-            + p.brand * 3.0
-            + p.team * 2.1
-            + p.moat * 2.0
-            + p.influence * 2.2
-            + p.opponents_exposed * 5.0
+            + p.quality * 1.7
+            + p.brand * 1.7
+            + p.team * 2.0
+            + p.moat * 4.5
+            + p.influence * 0.5
+            + p.opponents_exposed * 13.0
             + inventory_option_value
             + clean_survivor_bonus
             + bad_market_survivor_bonus
-            + (self.config.term_sheet_score_bonus if p.term_sheet_turns > 0 else 0.0)
         )
         state = self.exit_window_state()
         window_mult = {
@@ -473,11 +497,14 @@ class ExitWindowGame:
             "open": 1.18,
             "frothy": 1.28,
         }[state]
-        term_sheet_mult = 1.03 if p.term_sheet_turns > 0 else 1.0
-        enterprise *= window_mult * term_sheet_mult * (1.0 + p.moat * self.config.moat_multiplier)
+        enterprise *= window_mult * (1.0 + p.moat * self.config.moat_multiplier)
+        haircut, _components = self._exit_haircut(player_id)
+        enterprise *= haircut
+        p.exit_haircut_last = haircut
+        p.exit_readiness_last = haircut
         penalties = (
             p.clean_debt * 0.65
-            + p.toxic_debt * 1.0
+            + p.toxic_debt * 0.50
             + p.risk * 3.0
             + p.stress * 5.0
             + p.default_count * 18.0
@@ -488,6 +515,116 @@ class ExitWindowGame:
         if emergency_exit:
             score *= self.config.emergency_exit_penalty
         return round(score, 2)
+
+    def _exit_haircut(self, player_id: str) -> tuple[float, dict[str, float]]:
+        p = self._player(player_id)
+        recent_real = self._recent_average(p.units_history)
+        history_depth = min(1.0, len(p.units_history) / self.config.exit_history_full_turns)
+        traction_depth = min(
+            1.0,
+            recent_real / max(1.0, p.capacity * self.config.exit_capacity_utilization_target),
+        )
+        fundamental_depth = min(1.0, (p.quality + p.brand + p.moat) / self.config.exit_fundamental_target)
+        window_patience = min(1.0, self.world.exit_window_open_turns / self.config.exit_window_full_turns)
+        closeable_stage_bonus = self.config.exit_closeable_stage_bonus if p.buyer_process_stage == "closeable" else 0.0
+        diligence_drag = min(
+            self.config.exit_diligence_drag_cap,
+            p.diligence_hits * self.config.exit_diligence_hit_drag
+            + p.risk * self.config.exit_risk_drag
+            + p.stress * self.config.exit_stress_drag
+            + p.toxic_debt * self.config.exit_toxic_debt_drag
+            + max(0.0, self.world.buyer_diligence - 4.0) * self.config.exit_buyer_diligence_drag,
+        )
+        haircut = self._clamp(
+            self.config.exit_haircut_base
+            + self.config.exit_haircut_history_weight * history_depth
+            + self.config.exit_haircut_traction_weight * traction_depth
+            + self.config.exit_haircut_fundamental_weight * fundamental_depth
+            + self.config.exit_haircut_window_weight * window_patience
+            + closeable_stage_bonus
+            - diligence_drag,
+            self.config.exit_haircut_floor,
+            self.config.exit_haircut_ceiling,
+        )
+        components = {
+            "history_depth": round(history_depth, 4),
+            "traction_depth": round(traction_depth, 4),
+            "fundamental_depth": round(fundamental_depth, 4),
+            "window_patience": round(window_patience, 4),
+            "closeable_stage_bonus": round(closeable_stage_bonus, 4),
+            "diligence_drag": round(diligence_drag, 4),
+        }
+        return round(haircut, 4), components
+
+    def _buyer_process_can_close(self, p: PlayerState) -> bool:
+        return p.buyer_process_stage == "closeable"
+
+    def _start_buyer_process(self, p: PlayerState) -> None:
+        p.prepared_exit = True
+        p.buyer_process_stage = "exclusive"
+        p.buyer_process_turns_remaining = self.config.buyer_stage_exclusive_turns
+        p.buyer_process_entered_turn = self.world.turn
+        p.buyer_process_expires_turn = (
+            self.world.turn
+            + self.config.buyer_stage_exclusive_turns
+            + self.config.buyer_stage_diligence_turns
+            + self.config.buyer_stage_closeable_turns
+        )
+        p.term_sheet_turns = (
+            self.config.buyer_stage_exclusive_turns
+            + self.config.buyer_stage_diligence_turns
+            + self.config.buyer_stage_closeable_turns
+        )
+
+    def _advance_buyer_processes(self) -> None:
+        for p in self.players.values():
+            if p.exited or p.buyer_process_stage == "none":
+                continue
+            if p.buyer_process_entered_turn == self.world.turn:
+                continue
+            p.buyer_process_turns_remaining = max(0, p.buyer_process_turns_remaining - 1)
+            p.term_sheet_turns = max(0, p.term_sheet_turns - 1)
+            if p.buyer_process_turns_remaining > 0:
+                continue
+            if p.buyer_process_stage == "exclusive":
+                p.buyer_process_stage = "diligence"
+                p.buyer_process_turns_remaining = self.config.buyer_stage_diligence_turns
+                p.buyer_process_entered_turn = self.world.turn
+            elif p.buyer_process_stage == "diligence":
+                p.buyer_process_stage = "closeable"
+                p.buyer_process_turns_remaining = self.config.buyer_stage_closeable_turns
+                p.buyer_process_entered_turn = self.world.turn
+            elif p.buyer_process_stage == "closeable":
+                p.buyer_process_stage = "none"
+                p.buyer_process_turns_remaining = 0
+                p.buyer_process_entered_turn = None
+                p.buyer_process_expires_turn = None
+                p.prepared_exit = False
+                p.term_sheet_turns = 0
+
+    def _posture_effect_metadata(self) -> dict[str, dict[str, object]]:
+        return {
+            "dump": {
+                "price": self.config.price_postures["dump"].price,
+                "appeal": self.config.price_postures["dump"].appeal,
+                "exit_timing": "can raise reported units but hurts trust/margins if paired with dirty actions",
+            },
+            "discount": {
+                "price": self.config.price_postures["discount"].price,
+                "appeal": self.config.price_postures["discount"].appeal,
+                "exit_timing": "safer volume posture; lower margin",
+            },
+            "standard": {
+                "price": self.config.price_postures["standard"].price,
+                "appeal": self.config.price_postures["standard"].appeal,
+                "exit_timing": "neutral posture; cleanest default",
+            },
+            "premium": {
+                "price": self.config.price_postures["premium"].price,
+                "appeal": self.config.price_postures["premium"].appeal,
+                "exit_timing": "best with quality+brand+moat; weaker volume but higher margin signal",
+            },
+        }
 
     def exit_window_state(self) -> str:
         score = self.world.exit_window_score
@@ -521,8 +658,6 @@ class ExitWindowGame:
             if matured:
                 p.moat += matured
             p.pending_moats = next_pending
-            if p.term_sheet_turns > 0:
-                p.term_sheet_turns -= 1
 
     def _apply_non_market_actions(self, orders: list[Order], effects: dict[str, _TurnEffect]) -> None:
         leaks: list[tuple[str, str]] = []
@@ -567,6 +702,8 @@ class ExitWindowGame:
             elif order.action == "hedge":
                 p.cash -= self.config.hedge_cost
                 p.hedges.add(str(order.category))
+                p.influence = min(7, p.influence + 1)
+                p.stress = max(0.0, p.stress - 0.4)
             elif order.action == "clean_capital":
                 p.cash += self.config.clean_cash
                 p.clean_debt += self.config.clean_debt
@@ -597,8 +734,7 @@ class ExitWindowGame:
                     p.exit_forecast = "closed unless sentiment improves"
             elif order.action == "term_sheet":
                 p.cash -= self.config.term_sheet_cost
-                p.prepared_exit = True
-                p.term_sheet_turns = max(p.term_sheet_turns, self.config.term_sheet_duration)
+                self._start_buyer_process(p)
                 p.influence = min(7, p.influence + 1)
                 self.world.market_sentiment += 0.25
                 self.world.buyer_diligence += 0.15
@@ -613,13 +749,13 @@ class ExitWindowGame:
                 self.world.scandal_pressure += 0.2
             elif order.action == "subsidized_dump":
                 p.cash -= self.config.subsidized_dump_cost
-                p.risk += 0.3
+                p.risk += 0.15
                 effects[p.player_id].appeal_bonus += self.config.subsidized_dump_appeal_bonus
                 effects[p.player_id].margin_penalty_per_unit += self.config.subsidized_dump_margin_penalty
-                self.world.public_trust -= 0.22
-                self.world.regulatory_heat += 0.35
+                self.world.public_trust -= 0.16
+                self.world.regulatory_heat += 0.25
                 self.world.market_sentiment += 0.15
-                self.world.scandal_pressure += 0.12
+                self.world.scandal_pressure += 0.08
             elif order.action == "fake_traction":
                 p.cash -= self.config.fake_traction_cost
                 fake_units = self.config.fake_traction_units + p.brand + p.capacity * 0.25
@@ -679,7 +815,9 @@ class ExitWindowGame:
                 self.world.investor_appetite += 0.7
                 self.world.market_sentiment += 0.45
                 self.world.scandal_pressure += 0.6
-            elif order.action in {"exit_prepare", "exit_now"}:
+            elif order.action == "exit_prepare":
+                p.prepared_exit = True
+            elif order.action == "exit_now":
                 pass
         for attacker_id, target_id in leaks:
             self._resolve_diligence_leak(attacker_id, target_id)
@@ -687,18 +825,31 @@ class ExitWindowGame:
     def _resolve_diligence_leak(self, attacker_id: str, target_id: str) -> None:
         attacker = self.players[attacker_id]
         target = self.players[target_id]
+        process_bonus = (
+            self.config.diligence_leak_process_bonus
+            if target.buyer_process_stage in {"exclusive", "diligence", "closeable"}
+            else 0.0
+        )
         dirt = (
             target.risk
             + target.stress * 0.75
             + target.toxic_debt / 8.0
             + target.fake_exposure * 1.5
             + target.diligence_hits * 2.0
+            + process_bonus
         )
         if dirt >= self.config.diligence_leak_threshold:
             target.brand = max(0, target.brand - self.config.diligence_leak_brand_penalty)
             target.risk += self.config.diligence_leak_risk_penalty
             target.fake_exposure += min(1.5, dirt * 0.12)
             target.diligence_hits += 1
+            if target.buyer_process_stage in {"diligence", "closeable"}:
+                target.buyer_process_stage = "diligence"
+                target.buyer_process_turns_remaining = max(
+                    target.buyer_process_turns_remaining,
+                    self.config.diligence_leak_process_delay_turns,
+                )
+                target.buyer_process_entered_turn = self.world.turn
             attacker.opponents_exposed += 1
             attacker.influence = min(7, attacker.influence + 1)
             self.world.regulatory_heat += 0.8
@@ -773,7 +924,7 @@ class ExitWindowGame:
         appeals: dict[str, float] = {}
         for order in active_orders:
             p = self.players[order.player_id]
-            if order.action in {"hoard", "sell_inputs"}:
+            if order.action in {"hoard", "sell_inputs", "exit_now"}:
                 appeals[p.player_id] = 0.0
                 continue
             posture = self.config.price_postures[order.posture]
@@ -973,6 +1124,7 @@ class ExitWindowGame:
     def _update_exit_window(self, event: str | None) -> None:
         defaults = self._defaults_this_turn
         prior_score = self.world.exit_window_score
+        prior_state = self.exit_window_state()
         delta = -0.20
         delta += (self.world.market_sentiment - 5.0) * 0.17
         delta += (self.world.investor_appetite - 5.0) * 0.15
@@ -996,9 +1148,21 @@ class ExitWindowGame:
         if prior_score >= self.config.exit_frothy_min:
             delta -= 0.75 + self.world.scandal_pressure * 0.04
             self.world.buyer_diligence = min(10.0, self.world.buyer_diligence + 0.25)
+        if prior_state in {"open", "frothy"} and self.world.exit_window_open_turns >= 2:
+            delta -= self.config.mid_window_volatility_drag * (self.world.exit_window_open_turns - 1)
         self.world.exit_window_trend = delta
         self.world.exit_window_score = self._clamp(self.world.exit_window_score + delta, 0.0, 10.0)
-        self.window_state_history.append((self.world.turn, self.exit_window_state(), round(self.world.exit_window_score, 2)))
+        state = self.exit_window_state()
+        if state in {"open", "frothy"}:
+            if self.world.exit_window_open_since_turn is None:
+                self.world.exit_window_open_since_turn = self.world.turn
+                self.world.exit_window_open_turns = 1
+            else:
+                self.world.exit_window_open_turns += 1
+        else:
+            self.world.exit_window_open_since_turn = None
+            self.world.exit_window_open_turns = 0
+        self.window_state_history.append((self.world.turn, state, round(self.world.exit_window_score, 2)))
 
     def _record_market_state(self, resolved_event: str | None) -> None:
         self.market_history.append(
@@ -1027,13 +1191,18 @@ class ExitWindowGame:
             if order.action == "exit_prepare" and state in {"opening", "open", "frothy"}:
                 p.prepared_exit = True
             elif order.action == "exit_now":
-                emergency = not p.prepared_exit
-                if (p.prepared_exit and state != "closed") or (
-                    emergency and self.config.allow_emergency_exit and state in {"open", "frothy"}
-                ):
-                    p.exit_score = self.score_player(p.player_id, emergency_exit=emergency)
-                    p.exit_turn = self.world.turn
-                    p.exited = True
+                emergency = False
+                if self._buyer_process_can_close(p) and state in {"open", "frothy"}:
+                    pass
+                elif self.config.allow_emergency_exit and state == "frothy":
+                    emergency = True
+                else:
+                    continue
+                p.exit_score = self.score_player(p.player_id, emergency_exit=emergency)
+                p.exit_haircut_last = self._exit_haircut(p.player_id)[0]
+                p.exit_readiness_last = p.exit_haircut_last
+                p.exit_turn = self.world.turn
+                p.exited = True
 
     def _queue_next_event(self) -> None:
         active = [p for p in self.players.values() if not p.exited]
@@ -1047,16 +1216,16 @@ class ExitWindowGame:
         avg_risk = sum(p.risk for p in active) / n
         fake_pressure = sum(p.fake_exposure for p in active) / n
         pressures = {
-            "rate_shock": self.world.capital_heat + self.world.rate_environment + total_debt / (12.0 * n),
+            "rate_shock": self.world.capital_heat * 0.86 + self.world.rate_environment + total_debt / (14.0 * n),
             "regulatory_enforcement": self.world.regulatory_heat + self.world.scandal_pressure * 0.7 + avg_risk * 0.6,
             "supply_crunch": self.world.input_cost + self.world.supply_pressure + total_inventory / (7.0 * n),
             "talent_strike": self.world.wage_level + total_team / (3.0 * n),
             "demand_backlash": (10.0 - self.world.public_trust) * 0.55 + self.world.scandal_pressure * 0.8 + fake_pressure * 0.8,
             "demand_boom": (
-                self.world.market_sentiment * 0.80
-                + self.world.investor_appetite * 0.65
-                + self.world.public_trust * 0.28
-                + max(0.0, self._last_reported_growth - 1.0) * 0.65
+                self.world.market_sentiment * 0.58
+                + self.world.investor_appetite * 0.45
+                + self.world.public_trust * 0.18
+                + max(0.0, self._last_reported_growth - 1.0) * 0.55
                 - self.world.scandal_pressure * 0.75
                 - max(0.0, self.world.rate_environment - 3.0) * 0.35
             ),
@@ -1065,7 +1234,7 @@ class ExitWindowGame:
             pressures["demand_boom"] -= (self.world.scandal_pressure - 4.0) * 1.2
         if self.world.event_history:
             last_event = self.world.event_history[-1]
-            pressures[last_event] -= 2.2 if last_event in {"demand_boom", "demand_backlash"} else 1.2
+            pressures[last_event] -= 3.2 if last_event in {"demand_boom", "demand_backlash"} else 1.7
         ranked = sorted(
             pressures.items(),
             key=lambda item: (item[1] + self.rng.random() * 0.35, item[0]),
@@ -1098,6 +1267,7 @@ class ExitWindowGame:
                 "exit_window_state": self.exit_window_state(),
                 "resolved_event": resolved_event,
                 "market_narrative": self._market_narrative(),
+                "queued_event_category": EVENT_CATEGORIES.get(self.world.queued_event),
             },
             "players": {
                 pid: {
@@ -1118,7 +1288,10 @@ class ExitWindowGame:
                     "reputation": self._band(p.brand + p.quality + p.moat - p.diligence_hits, (3, 6, 9), ("fragile", "credible", "strong", "commanding")),
                     "visible_scandals": p.diligence_hits,
                     "known_raises": self._band(p.clean_debt + p.toxic_debt, (0, 10, 25), ("none", "some", "large", "aggressive")),
-                    "buyer_process": "exclusive" if p.term_sheet_turns > 0 else "none",
+                    "buyer_process_stage": p.buyer_process_stage,
+                    "buyer_process_turns_remaining": p.buyer_process_turns_remaining,
+                    "buyer_process_expires_turn": p.buyer_process_expires_turn,
+                    "buyer_process": p.buyer_process_stage,
                     "exited": p.exited,
                     "exit_score": p.exit_score,
                     "prepared_exit": p.prepared_exit,
@@ -1131,8 +1304,18 @@ class ExitWindowGame:
 
     def private_report(self, player_id: str) -> dict[str, Any]:
         p = self._player(player_id)
+        haircut, components = self._exit_haircut(player_id)
+        state = self.exit_window_state()
         return {
             "player": p.to_dict(),
+            "exit_haircut": haircut,
+            "exit_haircut_components": components,
+            "buyer_process_stage": p.buyer_process_stage,
+            "buyer_process_turns_remaining": p.buyer_process_turns_remaining,
+            "buyer_process_expires_turn": p.buyer_process_expires_turn,
+            "can_exit_now_full_process": self._buyer_process_can_close(p) and state in {"open", "frothy"},
+            "emergency_exit_available": self.config.allow_emergency_exit and state == "frothy",
+            "queued_event_category": EVENT_CATEGORIES.get(self.world.queued_event),
             "legal_actions": [option.to_dict() for option in self.legal_actions(player_id)],
             "all_actions": [option.to_dict() for option in self.action_options(player_id, include_unavailable=True)],
             "last_financials": {

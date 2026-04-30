@@ -19,7 +19,7 @@ class PricePosture:
 class GameConfig:
     min_players: int = 2
     max_players: int = 6
-    max_turns: int = 12
+    max_turns: int = 10
 
     starting_cash: float = 14.0
     starting_capacity: int = 4
@@ -50,10 +50,10 @@ class GameConfig:
         }
     )
 
-    expand_cost: float = 5.0
+    expand_cost: float = 5.5
     expand_capacity_gain: int = 2
-    product_cost: float = 4.0
-    brand_cost: float = 3.0
+    product_cost: float = 5.0
+    brand_cost: float = 4.0
     patent_cost: float = 13.0
     patent_delay: int = 4
     hire_cost_per_wage: float = 2.5
@@ -66,28 +66,31 @@ class GameConfig:
     clean_debt: float = 8.0
     clean_debt_service_rate: float = 0.075
     toxic_cash: float = 15.0
-    toxic_debt: float = 10.0
-    toxic_risk: float = 1.2
+    toxic_debt: float = 8.0
+    toxic_risk: float = 1.0
     toxic_stress: float = 0.25
-    toxic_debt_service_rate: float = 0.13
-    roadshow_cost: float = 3.0
-    roadshow_sentiment: float = 0.7
+    toxic_debt_service_rate: float = 0.08
+    roadshow_cost: float = 2.0
+    roadshow_sentiment: float = 0.9
     roadshow_forecast_bonus: float = 1.0
     term_sheet_cost: float = 4.0
     term_sheet_duration: int = 2
-    term_sheet_score_bonus: float = 10.0
+    term_sheet_score_bonus: float = 0.0
+    buyer_stage_exclusive_turns: int = 1
+    buyer_stage_diligence_turns: int = 1
+    buyer_stage_closeable_turns: int = 2
 
     blitz_cost: float = 8.0
     blitz_capacity_gain: int = 4
     blitz_risk: float = 2.0
     blitz_stress: float = 1.0
-    subsidized_dump_cost: float = 1.0
-    subsidized_dump_appeal_bonus: float = 1.1
-    subsidized_dump_margin_penalty: float = 0.15
+    subsidized_dump_cost: float = 0.4
+    subsidized_dump_appeal_bonus: float = 1.8
+    subsidized_dump_margin_penalty: float = 0.08
     fake_traction_cost: float = 3.0
     fake_traction_units: float = 44.0
     fake_traction_risk: float = 1.0
-    price_war_rival_margin_penalty: float = 0.45
+    price_war_rival_margin_penalty: float = 0.70
     fake_traction_decay: float = 0.55
     fake_scandal_lag: float = 0.65
     accelerated_moat_cost: float = 12.0
@@ -97,7 +100,7 @@ class GameConfig:
     hoard_risk: float = 0.45
     hoard_supply_pressure: float = 0.42
     sell_inputs_units: int = 2
-    sell_inputs_markup: float = 3.4
+    sell_inputs_markup: float = 1.2
     diligence_leak_cost: float = 3.5
     diligence_leak_threshold: float = 4.0
     diligence_leak_brand_penalty: int = 2
@@ -106,9 +109,9 @@ class GameConfig:
     lobby_regulatory_reduction: float = 2.0
     rollup_cost: float = 9.0
     rollup_capacity_gain: int = 4
-    rollup_reported_units: float = 17.0
-    rollup_risk: float = 0.8
-    rollup_toxic_debt: float = 4.0
+    rollup_reported_units: float = 35.0
+    rollup_risk: float = 0.7
+    rollup_toxic_debt: float = 3.0
 
     event_threshold: float = 8.0
     rate_shock_debt_service_rate: float = 0.08
@@ -118,15 +121,36 @@ class GameConfig:
     talent_strike_wage_surcharge: float = 1.0
     regulatory_fine: float = 1.2
 
-    stress_default_threshold: float = 10.0
-    debt_default_threshold: float = 85.0
+    stress_default_threshold: float = 12.0
+    debt_default_threshold: float = 115.0
     emergency_financing_buffer: float = 2.0
 
     exit_opening_min: float = 4.0
-    exit_open_min: float = 6.0
+    exit_open_min: float = 5.6
     exit_frothy_min: float = 9.0
     allow_emergency_exit: bool = True
-    emergency_exit_penalty: float = 1.0
+    emergency_exit_penalty: float = 0.55
     moat_multiplier: float = 0.015
     fake_reported_discount_per_risk: float = 0.05
     diligence_exit_penalty: float = 14.0
+    exit_haircut_floor: float = 0.55
+    exit_haircut_ceiling: float = 1.05
+    exit_history_full_turns: int = 6
+    exit_capacity_utilization_target: float = 0.70
+    exit_fundamental_target: float = 7.0
+    exit_window_full_turns: int = 3
+    exit_closeable_stage_bonus: float = 0.10
+    exit_haircut_base: float = 0.45
+    exit_haircut_history_weight: float = 0.18
+    exit_haircut_traction_weight: float = 0.20
+    exit_haircut_fundamental_weight: float = 0.15
+    exit_haircut_window_weight: float = 0.12
+    exit_diligence_hit_drag: float = 0.08
+    exit_risk_drag: float = 0.025
+    exit_stress_drag: float = 0.03
+    exit_toxic_debt_drag: float = 0.005
+    exit_buyer_diligence_drag: float = 0.02
+    exit_diligence_drag_cap: float = 0.35
+    diligence_leak_process_bonus: float = 1.5
+    diligence_leak_process_delay_turns: int = 1
+    mid_window_volatility_drag: float = 0.15

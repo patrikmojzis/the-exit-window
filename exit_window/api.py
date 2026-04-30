@@ -69,14 +69,29 @@ class GameService:
         if missing and not allow_missing:
             raise ValueError(f"missing orders for active players: {missing}")
         orders = [self.pending_orders[game_id][pid] for pid in active if pid in self.pending_orders[game_id]]
+        submitted_orders = [order.to_dict() for order in orders]
         report = game.play_turn(orders).to_dict()
         self.pending_orders[game_id] = {}
-        self.history[game_id].append(report)
+        self.history[game_id].append({"orders": submitted_orders, "report": report})
         return {"game_id": game_id, "report": report}
 
-    def game_history(self, game_id: str) -> dict[str, Any]:
+    def game_history(self, game_id: str, compact: bool = False) -> dict[str, Any]:
         self._game(game_id)
-        return {"game_id": game_id, "history": self.history[game_id]}
+        if not compact:
+            return {"game_id": game_id, "history": [entry["report"] for entry in self.history[game_id]]}
+        return {
+            "game_id": game_id,
+            "history": [
+                {
+                    "turn": entry["report"]["turn"],
+                    "orders": entry["orders"],
+                    "resolved_event": entry["report"]["resolved_event"],
+                    "queued_warning": entry["report"]["queued_warning"],
+                    "public": entry["report"]["public"],
+                }
+                for entry in self.history[game_id]
+            ],
+        }
 
     def bot_simulation(self, payload: dict[str, Any]) -> dict[str, Any]:
         games = int(payload.get("games", 100))
@@ -128,7 +143,8 @@ def make_handler(service: GameService) -> type[BaseHTTPRequestHandler]:
                         self._send(200, service.resolve(game_id, allow_missing=bool(payload.get("allow_missing", False))))
                         return
                     if method == "GET" and len(parts) == 3 and parts[2] == "history":
-                        self._send(200, service.game_history(game_id))
+                        compact = _query_bool(parsed.query, "compact")
+                        self._send(200, service.game_history(game_id, compact=compact))
                         return
                     if len(parts) >= 4 and parts[2] == "players":
                         player_id = parts[3]

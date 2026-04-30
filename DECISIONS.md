@@ -1,4 +1,65 @@
-# V3 Decisions
+# V4 Decisions
+
+## Buyer Process
+
+V4 makes `term_sheet` a process, not a score button:
+
+`none -> exclusive -> diligence -> closeable -> expired`
+
+Stage durations are 1 turn exclusive, 1 turn diligence, and 2 turns closeable. `term_sheet` starts the process, sets `prepared_exit` for compatibility, and exposes stage/turn metadata through legal actions and reports. `exit_now` requires `buyer_process_stage == "closeable"` and an `open` or `frothy` window. Emergency exits are legal only in `frothy` and take the 0.55 emergency penalty.
+
+## Exit Depth Haircut
+
+The term-sheet flat valuation bonus is gone. Exit score keeps the V3 enterprise stack, then applies:
+
+```text
+history_depth = min(1.0, len(units_history) / 6)
+traction_depth = min(1.0, avg_units_last_3 / max(1.0, capacity * 0.70))
+fundamental_depth = min(1.0, (quality + brand + moat) / 7.0)
+window_patience = min(1.0, exit_window_open_turns / 3)
+diligence_drag = min(0.35,
+  diligence_hits * 0.08
+  + risk * 0.025
+  + stress * 0.03
+  + toxic_debt * 0.005
+  + max(0, buyer_diligence - 4.0) * 0.02
+)
+exit_haircut = clamp(0.55, 1.05,
+  0.45
+  + 0.18 * history_depth
+  + 0.20 * traction_depth
+  + 0.15 * fundamental_depth
+  + 0.12 * window_patience
+  + 0.10 * closeable_stage_bonus
+  - diligence_drag
+)
+```
+
+This keeps early exits possible, but thin exits now close at a discount unless the player has operating history, utilization, fundamentals, or patience inside the window.
+
+## Diligence Leak Counterplay
+
+`diligence_leak` now gets a buyer-process bonus against targets in exclusive, diligence, or closeable:
+
+```text
+target_dirt =
+  risk
+  + stress * 0.75
+  + toxic_debt / 8
+  + fake_exposure * 1.5
+  + diligence_hits * 2
+  + process_bonus
+```
+
+If a leak succeeds against a target in diligence or closeable, the target is pushed back to diligence for at least one turn. Same-turn exits re-check the stage, so a successful leak can actually interrupt a close.
+
+## Regression Fixed
+
+The live mirror line `product -> expand -> term_sheet -> exit_now` no longer produces a full-value 4-turn tie. On turn 3, `exit_now` is illegal because the buyer process is not closeable. When the line eventually reaches closeable, the exit haircut prevents a free full-value close before the game has enough operating depth.
+
+## V4 Verdict
+
+Rubric status: tests pass; the live mirror regression is fixed; legal-action metadata exposes stage, turns remaining, expected haircut, requires, risk warnings, and posture effects; compact history includes orders without private leaks; deterministic runs remain stable. The 400-game seed-999 smoke has no bot above 35%, with regulator/hoarder/timer clustered near the top. Remaining smells: price-war is still underpowered in dumb-bot play, and rate shocks are barely over the event-mix warning line. This patch is ready for another small live match, not a balance victory lap.
 
 ## V3 Correction Pass
 
@@ -64,7 +125,7 @@ Resolution follows the prompt:
 - `6-9`: `open`
 - `9+`: `frothy`
 
-`exit_prepare` is legal while opening/open/frothy. `exit_now` is legal if prepared and not closed. Emergency unprepared exits are allowed in open/frothy with a score haircut.
+`exit_prepare` is legal while opening/open/frothy, but it does not make a deal closeable. `term_sheet` starts the buyer process. `exit_now` is legal only when the buyer process is closeable and the window is open/frothy, except frothy emergency exits with the 0.55 penalty.
 
 ## Scoring
 

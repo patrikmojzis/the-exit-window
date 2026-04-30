@@ -58,11 +58,13 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
     market_by_turn: dict[int, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     loss_reasons: Counter[tuple[str, str]] = Counter()
     action_score: dict[str, list[float]] = defaultdict(list)
+    game_lengths: list[int] = []
 
     for game_index in range(games):
         roster_bots = random.Random(seed + game_index).sample(bot_names, 6)
         result = run_game(seed + game_index, roster_bots, config=config)
         game = result.game
+        game_lengths.append(game.world.turn)
         wins[result.winner_bot] += 1
 
         pid_to_bot = result.roster
@@ -112,6 +114,7 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
         "market_by_turn": market_by_turn,
         "loss_reasons": loss_reasons,
         "action_score": action_score,
+        "game_lengths": game_lengths,
     }
 
 
@@ -119,11 +122,23 @@ def render_balance_report(data: dict[str, Any]) -> str:
     games = data["games"]
     bot_names = data["bot_names"]
     lines = [
-        "# The Exit Window V3 Balance Report",
+        "# The Exit Window V4 Balance Report",
         "",
         f"Games: {games}",
         f"Seed: {data['seed']}",
         "Players per game: 6, sampled from 8 bot archetypes by deterministic seed.",
+        f"Average game length: {_mean(data['game_lengths']):.2f} turns.",
+        "",
+        "## V3 baseline for comparison",
+        "",
+        "- clean_growth: 29.4%",
+        "- price_war_griefer: 22.2%",
+        "- patent_sleeper: 21.0%",
+        "- regulator_diligence_shark: 16.2%",
+        "- toxic_blitz: 13.8%",
+        "- exit_timer: 12.3%",
+        "- hoarder_supply_shark: 11.0%",
+        "- lean_operator: 8.4%",
         "",
         "## Win rate by bot",
         "",

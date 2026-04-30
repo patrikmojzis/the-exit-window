@@ -72,3 +72,11 @@ Remaining smells are blunt: stabilize is still 39.2% of actions, clean and hoard
 V5.1 is the “make the 64 turns active” pass. Repeated stabilize now creates operational drift, price-war dumping builds disruption that can convert into offers, and roadshow/term-sheet timing builds process quality.
 
 Live play should now watch three things: whether players avoid stale stabilize loops, whether price-war can tell a believable disruption story before defaults claw it back, and whether banked offers create memorable “protect the deal” decisions instead of just a hidden score stash.
+
+## V5.2 Addendum
+
+V5.2 is the due-diligence counterplay pass. Dirty banked offers now face static repricing even if the dirt existed before the offer, successful regulator leaks can directly damage banked offers, and patents/moats protect offer value.
+
+Seed-999 smoke now lands in a playable band: 63.74 average turns, 91.5% of games reach turn 64, no bot above 35%, and every core archetype is nonzero. Cross-seed 4301337 also stayed under the top-end cap. The remaining smell is not lifecycle; it is high default rates for dirty/regulator/price-war lines.
+
+Live play should watch four things: whether dirty players feel pressure to clean up after banking offers, whether regulators can identify meaningful public targets, whether patent sleeper feels defensible rather than merely slow, and whether price-war creates disruption stories without defaulting into slapstick.

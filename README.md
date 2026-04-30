@@ -1,6 +1,6 @@
 # The Exit Window
 
-Pure Python V5.1 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about building value, banking buyer offers, surviving clawbacks, and closing in the final market cycle.
+Pure Python V5.2 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about building value, banking buyer offers, surviving clawbacks, and closing in the final market cycle.
 
 No UI yet. This repo is the economy probe: deterministic engine, bot harness, tests, and generated balance report.
 
@@ -110,6 +110,16 @@ PY
 ```
 
 Expected shape: created payload has `game_id`, `players`, and `public`; legal actions contain `action_id`, cost, `requirements`, `requires`, effect summaries, `stage`, `turns_remaining`, `expected_haircut`, `earliest_legal_turn`, `blocked_by_timing`, raw/effective window scores, `market_maturity`, `expected_game_phase`, `quarter`, `turn_in_quarter`, `offer_preview`, `posture_effects`, risk warning, and legality; resolved turns contain `turn`, public/private reports, resolved event, and next warning.
+
+## V5.2 Due Diligence Repricing
+
+V5.2 keeps the 64-turn offer ledger but makes dirty banked offers less safe. Buyer diligence now re-underwrites absolute dirt that existed at offer time: risk, toxic debt, stress, defaults, scandal pressure, and fake exposure can all create static clawback.
+
+Dirty companies also get a lower offer lock ratio. `toxic_capital` can still buy tempo, but toxic debt and risk now reduce offer quality before the offer is even banked.
+
+Successful `diligence_leak` can add extra clawback to a target's banked offers and grants private `diligence_credit` to the attacker. Moats from patents reduce offer clawback and improve offer lock quality, so patent sleeper has a clearer diligence-defense identity.
+
+Public reports expose only `diligence_credit_band`, offer bands, drift bands, and disruption bands. Private reports expose exact offer clawback components, static dirty clawback, extra leak clawback, protection reductions, and diligence credit.
 
 ## V5.1 Agency And Conversion
 

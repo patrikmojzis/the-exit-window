@@ -54,8 +54,8 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
     "patent": {
         "name": "File Patent",
         "public": "Signals future moat; pays off after a delay.",
-        "private": "Delayed moat, strong if you survive the sleeping period; adds IP diligence exposure.",
-        "risk": "Opportunity cost now; vulnerable while cash is tied up and IP claims are checked.",
+        "private": "Delayed moat, strong if you survive the sleeping period; moats reduce banked-offer clawback.",
+        "risk": "Opportunity cost now; adds IP diligence exposure, but matured moats protect offer value.",
     },
     "hire": {
         "name": "Hire Team",
@@ -85,7 +85,7 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
         "name": "Take Toxic Capital",
         "public": "Fast financing and frothy growth signal.",
         "private": "Cash plus toxic debt, risk, and future diligence exposure.",
-        "risk": "Awful if trapped late or leaked.",
+        "risk": "Toxic debt reduces offer lock quality and creates static dirty-offer repricing risk.",
     },
     "roadshow": {
         "name": "Investor Roadshow",
@@ -138,7 +138,7 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
     "diligence_leak": {
         "name": "Diligence Leak",
         "public": "Targets a rival's hidden dirt.",
-        "private": "Punishes fake/high-risk targets; backfires against clean firms.",
+        "private": "Punishes fake/high-risk targets, reprices dirty banked offers, and grants diligence credit.",
         "risk": "Bad leak damages your own credibility.",
     },
     "lobby": {
@@ -587,9 +587,11 @@ class ExitWindowGame:
             - p.risk * self.config.fake_reported_discount_per_risk * (0.7 + self.world.buyer_diligence / 8.0)
             - p.diligence_hits * 0.16,
         )
-        clean_survivor_bonus = 3.0 if p.default_count == 0 and p.risk <= 1.5 and p.stress <= 1.5 else 0.0
+        clean_survivor_bonus = (
+            self.config.clean_survivor_score_bonus if p.default_count == 0 and p.risk <= 1.5 and p.stress <= 1.5 else 0.0
+        )
         bad_market_survivor_bonus = (
-            8.0
+            self.config.bad_market_survivor_score_bonus
             if self.exit_window_state() in {"closed", "closing"} and p.default_count == 0 and p.risk <= 1.5
             else 0.0
         )
@@ -608,11 +610,12 @@ class ExitWindowGame:
             + p.quality * 1.7
             + p.brand * 1.7
             + p.team * 2.0
-            + p.moat * 10.0
+            + p.moat * self.config.moat_score_bonus
             + p.influence * 0.5
             + p.opponents_exposed * 8.0
             + inventory_option_value
             + p.disruption_score * self.config.disruption_score_value
+            + p.diligence_credit * self.config.diligence_credit_score_value
             + clean_survivor_bonus
             + bad_market_survivor_bonus
         )
@@ -717,7 +720,37 @@ class ExitWindowGame:
             p.disruption_score * self.config.disruption_offer_lock_bonus_per_point,
         )
         ratio += p.process_quality * self.config.process_quality_lock_bonus_per_point
+        ratio += p.moat * self.config.moat_offer_lock_bonus_per_moat
+        ratio += min(
+            self.config.diligence_credit_offer_lock_bonus_cap,
+            p.diligence_credit * self.config.diligence_credit_offer_lock_bonus_per_point,
+        )
+        ratio -= self._dirty_lock_drag(p)
         return round(self._clamp(ratio, 0.50, 0.98), 4)
+
+    def _dirty_lock_drag(self, p: PlayerState) -> float:
+        drag = (
+            p.risk * self.config.offer_lock_risk_drag
+            + p.toxic_debt * self.config.offer_lock_toxic_debt_drag
+            + p.stress * self.config.offer_lock_stress_drag
+            + p.default_count * self.config.offer_lock_default_drag
+        )
+        return min(self.config.offer_lock_dirty_drag_cap, drag)
+
+    def _offer_protection_reduction(self, p: PlayerState) -> float:
+        moat_reduction = min(
+            self.config.moat_clawback_reduction_cap,
+            p.moat * self.config.moat_clawback_reduction_per_moat,
+        )
+        process_reduction = min(
+            self.config.process_quality_static_clawback_reduction_cap,
+            p.process_quality * self.config.process_quality_static_clawback_reduction_per_point,
+        )
+        disruption_reduction = min(
+            self.config.disruption_clawback_reduction_cap,
+            p.disruption_score * self.config.disruption_clawback_reduction_per_point,
+        )
+        return min(0.35, moat_reduction + process_reduction + disruption_reduction)
 
     def _create_exit_offer(self, player_id: str) -> ExitOffer:
         p = self._player(player_id)
@@ -738,6 +771,12 @@ class ExitWindowGame:
             toxic_debt_at_offer=round(p.toxic_debt, 4),
             default_count_at_offer=p.default_count,
             scandal_pressure_at_offer=round(self.world.scandal_pressure, 4),
+            fake_exposure_at_offer=round(p.fake_exposure, 4),
+            extra_clawback=0.0,
+            diligence_leak_hits=0,
+            static_dirty_clawback_last=0.0,
+            delta_clawback_last=0.0,
+            protection_reduction_last=0.0,
         )
         p.offers.append(offer)
         p.offers.sort(key=lambda item: item.locked_score, reverse=True)
@@ -759,7 +798,7 @@ class ExitWindowGame:
         return offer
 
     def _offer_clawback(self, player_id: str, offer: ExitOffer) -> float:
-        return sum(self._offer_clawback_components(player_id, offer).values())
+        return self._offer_clawback_components(player_id, offer)["total"]
 
     def _offer_clawback_components(self, player_id: str, offer: ExitOffer) -> dict[str, float]:
         p = self._player(player_id)
@@ -771,14 +810,53 @@ class ExitWindowGame:
         )
         default_delta = max(0, p.default_count - offer.default_count_at_offer)
         scandal_delta = max(0.0, self.world.scandal_pressure - offer.scandal_pressure_at_offer)
-        hard_default_clawback = offer.locked_score * self.config.offer_default_hard_haircut * default_delta
+        positive_locked_score = max(0.0, offer.locked_score)
+        hard_default_clawback = positive_locked_score * self.config.offer_default_hard_haircut * default_delta
+        risk_clawback = risk_delta * self.config.offer_clawback_risk_delta
+        stress_clawback = stress_delta * self.config.offer_clawback_stress_delta
+        debt_clawback = debt_delta * self.config.offer_clawback_debt_delta
+        default_clawback = default_delta * self.config.offer_clawback_default_delta
+        scandal_clawback = scandal_delta * self.config.offer_clawback_scandal_delta
+        delta_clawback = (
+            risk_clawback
+            + stress_clawback
+            + debt_clawback
+            + default_clawback
+            + scandal_clawback
+            + hard_default_clawback
+        )
+        static_dirty = (
+            offer.risk_at_offer * self.config.offer_static_risk_clawback
+            + offer.toxic_debt_at_offer * self.config.offer_static_toxic_debt_clawback
+            + offer.stress_at_offer * self.config.offer_static_stress_clawback
+            + offer.default_count_at_offer * self.config.offer_static_default_clawback
+            + offer.scandal_pressure_at_offer * self.config.offer_static_scandal_clawback
+            + offer.fake_exposure_at_offer * self.config.offer_static_fake_exposure_clawback
+        )
+        diligence_factor = max(0.0, self.world.buyer_diligence - offer.buyer_diligence_at_offer) / 6.0
+        static_dirty *= min(1.0, 0.35 + diligence_factor)
+        static_dirty = min(static_dirty, positive_locked_score * self.config.offer_static_clawback_cap_ratio)
+        protection_reduction = self._offer_protection_reduction(p)
+        pre_protection = delta_clawback + static_dirty + offer.extra_clawback
+        total = max(0.0, pre_protection * (1.0 - protection_reduction))
+        offer.static_dirty_clawback_last = round(static_dirty, 4)
+        offer.delta_clawback_last = round(delta_clawback, 4)
+        offer.protection_reduction_last = round(protection_reduction, 4)
+        offer.clawback = round(total, 2)
+        offer.final_value = round(max(0.0, offer.locked_score - offer.clawback), 2)
         return {
-            "risk": round(risk_delta * self.config.offer_clawback_risk_delta, 4),
-            "stress": round(stress_delta * self.config.offer_clawback_stress_delta, 4),
-            "debt": round(debt_delta * self.config.offer_clawback_debt_delta, 4),
-            "default": round(default_delta * self.config.offer_clawback_default_delta, 4),
-            "scandal": round(scandal_delta * self.config.offer_clawback_scandal_delta, 4),
+            "risk": round(risk_clawback, 4),
+            "stress": round(stress_clawback, 4),
+            "debt": round(debt_clawback, 4),
+            "default": round(default_clawback, 4),
+            "scandal": round(scandal_clawback, 4),
             "hard_default": round(hard_default_clawback, 4),
+            "delta_clawback": round(delta_clawback, 4),
+            "static_dirty": round(static_dirty, 4),
+            "extra": round(offer.extra_clawback, 4),
+            "pre_protection": round(pre_protection, 4),
+            "protection_reduction": round(protection_reduction, 4),
+            "total": round(total, 4),
         }
 
     def _best_offer_value(self, player_id: str) -> float:
@@ -829,6 +907,7 @@ class ExitWindowGame:
         return {
             "legal_offer_type": legal_type,
             "estimated_lock_ratio": self._offer_lock_ratio(player_id),
+            "dirty_lock_drag": round(self._dirty_lock_drag(p), 4),
             "public_reason": reason,
             "would_end_player_turns": legal_type == "final_exit",
             "best_offer_score": p.best_offer_score,
@@ -1231,6 +1310,16 @@ class ExitWindowGame:
             target.risk += self.config.diligence_leak_risk_penalty
             target.fake_exposure += min(1.5, dirt * 0.12)
             target.diligence_hits += 1
+            if target.offers:
+                added = (
+                    self.config.diligence_leak_offer_clawback
+                    + target.risk * self.config.diligence_leak_offer_clawback_per_risk
+                    + target.toxic_debt * self.config.diligence_leak_offer_clawback_per_toxic_debt
+                )
+                for offer in target.offers:
+                    offer.extra_clawback += added
+                    offer.diligence_leak_hits += 1
+                    self._offer_clawback(target_id, offer)
             if target.buyer_process_stage in {"diligence", "closeable"}:
                 target.buyer_process_stage = "diligence"
                 target.buyer_process_turns_remaining = max(
@@ -1239,6 +1328,7 @@ class ExitWindowGame:
                 )
                 target.buyer_process_entered_turn = self.world.turn
             attacker.opponents_exposed += 1
+            attacker.diligence_credit += self.config.diligence_leak_attacker_credit
             attacker.influence = min(7, attacker.influence + 1)
             self.world.regulatory_heat += 0.8
             self.world.scandal_pressure += min(2.8, dirt * 0.24)
@@ -1607,6 +1697,15 @@ class ExitWindowGame:
         for p in active:
             if p.cash <= 6.0:
                 p.stress += self.config.quarterly_review_stress_from_low_cash
+            quarter_start = self.world.turn - self.config.quarter_length + 1
+            worked_process = any(
+                entry["player_id"] == p.player_id
+                and entry["action"] in {"roadshow", "term_sheet"}
+                and quarter_start <= int(entry["turn"]) <= self.world.turn
+                for entry in self.action_log
+            )
+            if not worked_process:
+                p.process_quality = max(0, p.process_quality - 1)
             if (
                 p.last_brand_action_turn is None
                 or self.world.turn - p.last_brand_action_turn >= self.config.quarterly_review_inactive_brand_turns
@@ -1788,6 +1887,11 @@ class ExitWindowGame:
                         (0, 4, 10),
                         ("none", "annoying", "disruptive", "market_breaker"),
                     ),
+                    "diligence_credit_band": self._band(
+                        p.diligence_credit,
+                        (0, 20),
+                        ("none", "casework", "enforcer"),
+                    ),
                     "inventory_band": self._band(p.inventory, (1, 4, 8), ("empty", "light", "stocked", "heavy")),
                     "last_reported_units": round(p.last_reported_units, 2),
                     "reported_growth_signal": self._growth_signal(p.reported_history),
@@ -1841,6 +1945,12 @@ class ExitWindowGame:
                     "toxic_debt_at_offer": offer.toxic_debt_at_offer,
                     "default_count_at_offer": offer.default_count_at_offer,
                     "scandal_pressure_at_offer": offer.scandal_pressure_at_offer,
+                    "fake_exposure_at_offer": offer.fake_exposure_at_offer,
+                    "extra_clawback": round(offer.extra_clawback, 4),
+                    "diligence_leak_hits": offer.diligence_leak_hits,
+                    "static_dirty_clawback_last": offer.static_dirty_clawback_last,
+                    "delta_clawback_last": offer.delta_clawback_last,
+                    "protection_reduction_last": offer.protection_reduction_last,
                     "clawback_components": self._offer_clawback_components(player_id, offer),
                 }
             )
@@ -1852,11 +1962,31 @@ class ExitWindowGame:
             "operational_drift": round(p.operational_drift, 4),
             "disruption_score": round(p.disruption_score, 4),
             "process_quality": p.process_quality,
+            "diligence_credit": round(p.diligence_credit, 4),
             "exit_haircut": haircut,
             "exit_haircut_components": components,
             "operational_drift_drag": components.get("operational_drift_drag", 0.0),
             "disruption_bonus": components.get("disruption_bonus", 0.0),
             "process_quality_bonus": components.get("process_quality_bonus", 0.0),
+            "moat_clawback_reduction": round(
+                min(self.config.moat_clawback_reduction_cap, p.moat * self.config.moat_clawback_reduction_per_moat),
+                4,
+            ),
+            "process_quality_static_clawback_reduction": round(
+                min(
+                    self.config.process_quality_static_clawback_reduction_cap,
+                    p.process_quality * self.config.process_quality_static_clawback_reduction_per_point,
+                ),
+                4,
+            ),
+            "disruption_clawback_reduction": round(
+                min(
+                    self.config.disruption_clawback_reduction_cap,
+                    p.disruption_score * self.config.disruption_clawback_reduction_per_point,
+                ),
+                4,
+            ),
+            "process_quality_decay_risk": "decays by 1 at quarter-end if no roadshow or term_sheet this quarter",
             "best_offer_clawback_components": (
                 self._offer_clawback_components(player_id, max(p.offers, key=lambda offer: offer.final_value))
                 if p.offers

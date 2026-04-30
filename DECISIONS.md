@@ -1,4 +1,59 @@
-# V5.1 Decisions
+# V5.2 Decisions
+
+## V5.2 Due Diligence Repricing
+
+V5.1 fixed the lifecycle and made long games active, but dirty banked offers were still too safe if the dirt already existed at offer time. V5.2 keeps the 64-turn offer ledger and makes final diligence re-underwrite absolute dirt, not just post-offer deltas.
+
+Dirty lock drag:
+
+```text
+dirty_drag = min(0.20,
+  risk * 0.012
+  + toxic_debt * 0.006
+  + stress * 0.010
+  + default_count * 0.060
+)
+offer_lock_ratio -= dirty_drag
+```
+
+Static dirty-offer clawback:
+
+```text
+static_dirty =
+  risk_at_offer * 5.0
+  + toxic_debt_at_offer * 0.65
+  + stress_at_offer * 3.0
+  + default_count_at_offer * 40.0
+  + scandal_pressure_at_offer * 4.0
+  + fake_exposure_at_offer * 8.0
+
+static_dirty *= min(1.0, 0.35 + max(0, buyer_diligence_now - buyer_diligence_at_offer) / 6.0)
+static_dirty = min(static_dirty, locked_score * 0.45)
+```
+
+Protection:
+
+```text
+protection = min(0.35,
+  min(0.26, moat * 0.065)
+  + min(0.06, process_quality * 0.012)
+  + min(0.10, disruption_score * 0.002)
+)
+
+final_clawback = (delta_clawback + static_dirty + extra_clawback) * (1 - protection)
+```
+
+Successful `diligence_leak` now reprices target banked offers directly:
+
+```text
+extra_clawback += 35.0 + target_risk * 4.0 + target_toxic_debt * 0.5
+diligence_leak_hits += 1
+attacker.diligence_credit += 14.0
+```
+
+`diligence_credit` converts into score (`* 16.0`) and offer-lock quality for the regulator path. Moats now also improve offer locks (`+0.020` per moat), add direct score (`+13.0` per moat), and reduce final clawback, giving patent sleeper a real due-diligence identity.
+
+V5.2 verification on the 200-game seed-999 smoke: tests pass; average game length 63.74; 91.5% of games reach turn 64; stabilize share 6.2%; top seed-999 bot is `price_war_griefer` at 24.7%; `toxic_blitz` 18.2%, `exit_timer` 9.4%, `lean_operator` 6.8%, `patent_sleeper` 18.0%, `regulator_diligence_shark` 23.8%, `clean_growth` 19.7%, and `hoarder_supply_shark` 13.5%. Successful leaks: 207. Average toxic static dirty clawback: 28.5. Alternate 200-game seed 4301337 kept the shape: average length 63.67, 89.0% reach turn 64, top bot `regulator_diligence_shark` at 33.1%, no final exits before final phase, and no single event above 40%. Public/private leakage checks pass in unit coverage. Top remaining balance smell: dirty archetypes still default too often, and `toxic_blitz` still stabilizes too much after banking offers. Verdict: V5.2 is ready for a full 60+ turn human/agent live playtest, but not a solved dumb-bot meta.
 
 ## V5.1 Agency and Conversion Pass
 

@@ -76,6 +76,16 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
     operational_drift: dict[str, list[float]] = defaultdict(list)
     disruption_score: dict[str, list[float]] = defaultdict(list)
     process_quality: dict[str, list[int]] = defaultdict(list)
+    diligence_credit: dict[str, list[float]] = defaultdict(list)
+    dirty_lock_drag: dict[str, list[float]] = defaultdict(list)
+    static_dirty_clawback: dict[str, list[float]] = defaultdict(list)
+    delta_clawback: dict[str, list[float]] = defaultdict(list)
+    extra_clawback: dict[str, list[float]] = defaultdict(list)
+    moat: dict[str, list[int]] = defaultdict(list)
+    moat_protection: dict[str, list[float]] = defaultdict(list)
+    offer_value_spread: dict[str, list[float]] = defaultdict(list)
+    successful_leaks: Counter[str] = Counter()
+    leak_repriced_offers: Counter[str] = Counter()
     inventory_cap_hits: Counter[str] = Counter()
     offer_beats_current_count = 0
     quarter_action_counts: Counter[tuple[int, str]] = Counter()
@@ -115,6 +125,14 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
             operational_drift[bot].append(p.operational_drift)
             disruption_score[bot].append(p.disruption_score)
             process_quality[bot].append(p.process_quality)
+            diligence_credit[bot].append(p.diligence_credit)
+            dirty_lock_drag[bot].append(game._dirty_lock_drag(p))
+            moat[bot].append(p.moat)
+            moat_protection[bot].append(
+                min(game.config.moat_clawback_reduction_cap, p.moat * game.config.moat_clawback_reduction_per_moat)
+            )
+            if p.diligence_credit:
+                successful_leaks[bot] += round(p.diligence_credit / game.config.diligence_leak_attacker_credit)
             if p.inventory * max(0.5, game.world.input_cost * 0.45) > game.config.hoarder_inventory_offer_value_cap:
                 inventory_cap_hits[bot] += 1
             if p.exit_turn is not None:
@@ -122,8 +140,14 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
                 final_exits_by_bot[bot] += 1
             if p.offers:
                 offer_usage_by_bot[bot] += len(p.offers)
+                game._best_offer_value(pid)
                 offer_clawbacks.extend(offer.clawback for offer in p.offers)
                 offer_clawback_by_bot[bot].extend(offer.clawback for offer in p.offers)
+                static_dirty_clawback[bot].extend(offer.static_dirty_clawback_last for offer in p.offers)
+                delta_clawback[bot].extend(offer.delta_clawback_last for offer in p.offers)
+                extra_clawback[bot].extend(offer.extra_clawback for offer in p.offers)
+                offer_value_spread[bot].extend(offer.locked_score - offer.final_value for offer in p.offers)
+                leak_repriced_offers[bot] += sum(1 for offer in p.offers if offer.diligence_leak_hits)
                 if game._best_offer_value(pid) >= game.score_player(pid):
                     offer_beats_current_count += 1
             if p.opening_action:
@@ -188,6 +212,16 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
         "operational_drift": operational_drift,
         "disruption_score": disruption_score,
         "process_quality": process_quality,
+        "diligence_credit": diligence_credit,
+        "dirty_lock_drag": dirty_lock_drag,
+        "static_dirty_clawback": static_dirty_clawback,
+        "delta_clawback": delta_clawback,
+        "extra_clawback": extra_clawback,
+        "moat": moat,
+        "moat_protection": moat_protection,
+        "offer_value_spread": offer_value_spread,
+        "successful_leaks": successful_leaks,
+        "leak_repriced_offers": leak_repriced_offers,
         "inventory_cap_hits": inventory_cap_hits,
         "offer_beats_current_count": offer_beats_current_count,
         "quarter_action_counts": quarter_action_counts,
@@ -204,7 +238,7 @@ def render_balance_report(data: dict[str, Any]) -> str:
     games_reaching_share = data["games_reaching_64"] / max(1, games)
     offer_before_40_share = data["games_with_offer_before_40"] / max(1, games)
     lines = [
-        "# The Exit Window V5.1 Agency and Conversion Balance Report",
+        "# The Exit Window V5.2 Due Diligence Repricing Balance Report",
         "",
         f"Games: {games}",
         f"Seed: {data['seed']}",
@@ -288,7 +322,22 @@ def render_balance_report(data: dict[str, Any]) -> str:
             f"avg drift {_mean(data['operational_drift'][bot]):.1f}; "
             f"avg/max disruption {_mean(data['disruption_score'][bot]):.1f}/{_max(data['disruption_score'][bot]):.1f}; "
             f"avg/max process quality {_mean(data['process_quality'][bot]):.1f}/{_max(data['process_quality'][bot]):.1f}; "
+            f"avg diligence credit {_mean(data['diligence_credit'][bot]):.1f}; "
+            f"avg moat {_mean(data['moat'][bot]):.1f}; "
             f"inventory cap hits {data['inventory_cap_hits'][bot]}"
+        )
+
+    lines += ["", "## Offer repricing by bot", ""]
+    for bot in bot_names:
+        lines.append(
+            f"- {bot}: dirty lock drag {_mean(data['dirty_lock_drag'][bot]):.3f}; "
+            f"static dirty clawback {_mean(data['static_dirty_clawback'][bot]):.1f}; "
+            f"delta clawback {_mean(data['delta_clawback'][bot]):.1f}; "
+            f"extra leak clawback {_mean(data['extra_clawback'][bot]):.1f}; "
+            f"moat protection {_mean(data['moat_protection'][bot]):.2f}; "
+            f"successful leaks {data['successful_leaks'][bot]}; "
+            f"leak-repriced offers {data['leak_repriced_offers'][bot]}; "
+            f"locked-to-final spread {_mean(data['offer_value_spread'][bot]):.1f}"
         )
 
     lines += ["", "## Action frequencies", ""]
@@ -451,8 +500,16 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
             flags.append(f"{bot} clears {config.target_top_bot_win_rate_max:.0%} win-rate smell line at {rate:.1%}.")
         elif rate <= 0.0:
             flags.append(f"{bot} has 0% win rate.")
-        elif rate < config.target_dead_bot_floor:
-            flags.append(f"{bot} is below the {config.target_dead_bot_floor:.0%} floor at {rate:.1%}; treat as underpowered unless intentional.")
+        elif rate < config.target_floor_bot_win_rate:
+            flags.append(f"{bot} is below the {config.target_floor_bot_win_rate:.0%} floor at {rate:.1%}; treat as underpowered unless intentional.")
+    for bot in ("toxic_blitz", "exit_timer", "lean_operator"):
+        if win_rates[bot] > config.target_top_bot_win_rate_max:
+            flags.append(f"{bot} remains above top-end target at {win_rates[bot]:.1%}.")
+    for bot in ("patent_sleeper", "regulator_diligence_shark"):
+        if win_rates[bot] < config.target_floor_bot_win_rate:
+            flags.append(f"{bot} remains below target floor at {win_rates[bot]:.1%}.")
+    if win_rates["price_war_griefer"] <= 0:
+        flags.append("price_war_griefer is dead at 0%.")
 
     event_total = sum(data["event_counts"].values())
     if event_total:
@@ -480,6 +537,14 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
         flags.append("price_war_griefer disruption_score average is below 3.")
     if _mean(data["process_quality"]["exit_timer"]) < 2:
         flags.append("exit_timer process_quality average is below 2.")
+    if sum(data["successful_leaks"].values()) == 0:
+        flags.append("successful diligence leaks are 0; regulator conversion is dead.")
+    toxic_static = _mean(data["static_dirty_clawback"]["toxic_blitz"])
+    if toxic_static == toxic_static and toxic_static < 20:
+        flags.append(f"toxic_blitz average static dirty clawback is low at {toxic_static:.1f}.")
+    patent_protection = _mean(data["moat_protection"]["patent_sleeper"])
+    if patent_protection == patent_protection and patent_protection <= 0:
+        flags.append("patent_sleeper average moat protection is 0.")
     hoarder_apps = max(1, data["appearances"]["hoarder_supply_shark"])
     if data["inventory_cap_hits"]["hoarder_supply_shark"] / hoarder_apps > 0.50:
         flags.append("hoarder inventory value cap is hit in more than 50% of hoarder appearances.")

@@ -115,6 +115,12 @@ class ExitOffer:
     toxic_debt_at_offer: float
     default_count_at_offer: int
     scandal_pressure_at_offer: float
+    fake_exposure_at_offer: float = 0.0
+    extra_clawback: float = 0.0
+    diligence_leak_hits: int = 0
+    static_dirty_clawback_last: float = 0.0
+    delta_clawback_last: float = 0.0
+    protection_reduction_last: float = 0.0
     clawback: float = 0.0
     final_value: float = 0.0
 
@@ -170,6 +176,7 @@ class PlayerState:
     operational_drift: float = 0.0
     disruption_score: float = 0.0
     process_quality: int = 0
+    diligence_credit: float = 0.0
     opening_action: str | None = None
     last_real_units: int = 0
     last_reported_units: float = 0.0

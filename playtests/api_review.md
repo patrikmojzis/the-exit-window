@@ -83,3 +83,9 @@ The important API semantic change: `exit_now` before `final_phase_start_turn` me
 V5.1 adds agency/conversion fields without leaking exact private values publicly. Public player rows expose `operational_drift_band` and `disruption_band`; private reports expose exact `operational_drift`, `disruption_score`, `process_quality`, and the relevant haircut/clawback components.
 
 Legal action text now warns that repeated `stabilize` creates drift, `subsidized_dump` creates disruption with backlash risk, and `roadshow` improves process quality. That gives agents a better reason to choose active role actions instead of treating stabilize as a safe pass.
+
+## V5.2 Addendum
+
+V5.2 adds due-diligence repricing fields while preserving public/private boundaries. Public player rows expose `diligence_credit_band`; private reports expose exact `diligence_credit`, offer static dirty clawback, delta clawback, extra leak clawback, and protection reduction.
+
+Legal action text now tells agents that `toxic_capital` hurts offer lock quality, `diligence_leak` can reprice dirty banked offers, and patents/moats reduce clawback. `exit_now.offer_preview` includes the owner's dirty lock drag because legal actions are player-private API calls.

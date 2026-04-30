@@ -1,5 +1,5 @@
 # Balance Regression Snapshots
 
-- seed 42, games 66: toxic_blitz:33.3%, exit_timer:27.8%, clean_growth:24.5%, lean_operator:22.6%
-- seed 314, games 66: toxic_blitz:46.7%, lean_operator:34.6%, exit_timer:21.7%, clean_growth:15.1%
-- seed 2026, games 66: toxic_blitz:35.3%, lean_operator:34.8%, exit_timer:32.7%, hoarder_supply_shark:10.0%
+- seed 42, games 66: toxic_blitz:26.2%, exit_timer:24.1%, regulator_diligence_shark:23.1%, price_war_griefer:21.4%
+- seed 314, games 66: regulator_diligence_shark:26.5%, price_war_griefer:24.5%, toxic_blitz:20.0%, clean_growth:18.9%
+- seed 2026, games 66: price_war_griefer:27.5%, regulator_diligence_shark:19.6%, clean_growth:19.2%, toxic_blitz:17.6%

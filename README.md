@@ -26,13 +26,22 @@ docker run --rm -p 8000:8000 the-exit-window-api
 Or use Compose:
 
 ```bash
+cp .env.example .env
 docker compose up --build
 ```
 
-Compose binds to localhost by default. For a public server:
+Compose binds to localhost by default. For a public server, edit `.env`:
 
 ```bash
-HOST_BIND=0.0.0.0 HOST_PORT=8000 docker compose up -d --build
+PUBLIC_BASE_URL=https://your-domain.example
+HOST_BIND=0.0.0.0
+HOST_PORT=8000
+```
+
+Then run:
+
+```bash
+docker compose up -d --build
 ```
 
 Healthcheck:

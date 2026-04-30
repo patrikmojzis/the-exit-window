@@ -14,10 +14,40 @@ python3 -m exit_window.api --port 8000
 
 Python 3.11+ is required. The current implementation has no runtime dependencies outside the standard library.
 
+## Docker
+
+Build and run the API locally:
+
+```bash
+docker build -t the-exit-window-api .
+docker run --rm -p 8000:8000 the-exit-window-api
+```
+
+Or use Compose:
+
+```bash
+docker compose up --build
+```
+
+Compose binds to localhost by default. For a public server:
+
+```bash
+HOST_BIND=0.0.0.0 HOST_PORT=8000 docker compose up -d --build
+```
+
+Healthcheck:
+
+```bash
+curl -s http://localhost:8000/health
+```
+
+The API is in-memory. Restarting the container clears active games.
+
 ## Local JSON API
 
 The API is standard-library HTTP, not FastAPI, to keep agent experiments dependency-free.
 
+- `GET /health`
 - `POST /games`
 - `GET /games/{game_id}`
 - `GET /games/{game_id}/players/{player_id}`

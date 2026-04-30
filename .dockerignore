@@ -1,0 +1,13 @@
+.DS_Store
+.env
+.env.*
+.git
+.gitignore
+.pytest_cache
+.ruff_cache
+.venv
+__pycache__
+*.pyc
+playtests
+prompt
+tests/__pycache__

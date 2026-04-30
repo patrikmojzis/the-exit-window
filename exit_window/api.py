@@ -113,6 +113,9 @@ def make_handler(service: GameService) -> type[BaseHTTPRequestHandler]:
                 if method == "POST" and parts == ["games"]:
                     self._send(201, service.create_game(payload))
                     return
+                if method == "GET" and parts in (["health"], ["api", "health"]):
+                    self._send(200, {"ok": True})
+                    return
                 if method == "POST" and parts == ["simulations"]:
                     self._send(200, service.bot_simulation(payload))
                     return

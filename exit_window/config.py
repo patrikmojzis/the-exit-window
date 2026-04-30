@@ -19,7 +19,9 @@ class PricePosture:
 class GameConfig:
     min_players: int = 2
     max_players: int = 6
-    max_turns: int = 16
+    max_turns: int = 64
+    quarter_length: int = 8
+    final_phase_start_turn: int = 56
 
     starting_cash: float = 14.0
     starting_capacity: int = 4
@@ -51,19 +53,23 @@ class GameConfig:
     )
 
     expand_cost: float = 5.5
-    expand_capacity_gain: int = 2
-    product_cost: float = 5.0
-    brand_cost: float = 4.0
+    expand_capacity_gain: int = 1
+    product_cost: float = 4.0
+    brand_cost: float = 3.0
     patent_cost: float = 13.0
-    patent_delay: int = 4
-    hire_cost_per_wage: float = 2.5
-    stabilize_cash_gain: float = 3.0
-    stabilize_stress_reduction: float = 2.0
+    patent_delay: int = 8
+    standard_patent_risk: float = 1.0
+    hire_cost_per_wage: float = 2.0
+    stabilize_cash_gain: float = 2.5
+    stabilize_repeat_cash_gain: float = 0.5
+    stabilize_stress_reduction: float = 1.5
+    stabilize_repeat_stress_reduction: float = 0.25
+    stabilize_repeat_window: int = 2
     stabilize_risk_reduction: float = 0.25
     hedge_cost: float = 1.5
 
-    clean_cash: float = 8.0
-    clean_debt: float = 8.0
+    clean_cash: float = 10.0
+    clean_debt: float = 6.0
     clean_debt_service_rate: float = 0.075
     toxic_cash: float = 15.0
     toxic_debt: float = 8.0
@@ -71,22 +77,24 @@ class GameConfig:
     toxic_stress: float = 0.25
     toxic_debt_service_rate: float = 0.08
     roadshow_cost: float = 3.0
-    roadshow_sentiment: float = 0.75
-    roadshow_appetite_gain: float = 0.45
-    roadshow_buyer_diligence_gain: float = 0.12
+    roadshow_sentiment: float = 0.35
+    roadshow_appetite_gain: float = 0.15
+    roadshow_buyer_diligence_gain: float = 0.10
     roadshow_forecast_bonus: float = 1.0
     term_sheet_cost: float = 4.5
     term_sheet_duration: int = 2
     term_sheet_score_bonus: float = 0.0
-    term_sheet_sentiment_gain: float = 0.12
-    term_sheet_buyer_diligence_gain: float = 0.20
-    term_sheet_min_turn: int = 3
-    buyer_stage_exclusive_turns: int = 2
-    buyer_stage_diligence_turns: int = 2
-    buyer_stage_closeable_turns: int = 3
+    term_sheet_sentiment_gain: float = 0.05
+    term_sheet_buyer_diligence_gain: float = 0.25
+    term_sheet_min_turn: int = 10
+    offer_min_turn: int = 16
+    buyer_stage_exclusive_turns: int = 4
+    buyer_stage_diligence_turns: int = 4
+    buyer_stage_closeable_turns: int = 4
+    buyer_process_cooldown_after_offer: int = 8
 
     blitz_cost: float = 8.0
-    blitz_capacity_gain: int = 4
+    blitz_capacity_gain: int = 3
     blitz_risk: float = 2.0
     blitz_stress: float = 1.0
     subsidized_dump_cost: float = 0.4
@@ -105,7 +113,7 @@ class GameConfig:
     hoard_risk: float = 0.45
     hoard_supply_pressure: float = 0.42
     sell_inputs_units: int = 2
-    sell_inputs_markup: float = 1.2
+    sell_inputs_markup: float = 1.45
     diligence_leak_cost: float = 3.5
     diligence_leak_threshold: float = 4.0
     diligence_leak_brand_penalty: int = 2
@@ -119,6 +127,7 @@ class GameConfig:
     rollup_toxic_debt: float = 3.0
 
     event_threshold: float = 8.0
+    quarter_event_budget: int = 2
     rate_shock_debt_service_rate: float = 0.08
     supply_crunch_surcharge: float = 1.5
     supply_pressure_input_multiplier: float = 0.20
@@ -126,8 +135,8 @@ class GameConfig:
     talent_strike_wage_surcharge: float = 1.0
     regulatory_fine: float = 1.2
 
-    stress_default_threshold: float = 12.0
-    debt_default_threshold: float = 115.0
+    stress_default_threshold: float = 18.0
+    debt_default_threshold: float = 160.0
     emergency_financing_buffer: float = 2.0
 
     exit_opening_min: float = 4.0
@@ -140,20 +149,20 @@ class GameConfig:
     diligence_exit_penalty: float = 14.0
     exit_haircut_floor: float = 0.45
     exit_haircut_ceiling: float = 1.08
-    exit_history_full_turns: int = 10
+    exit_history_full_turns: int = 40
     exit_capacity_utilization_target: float = 0.70
     exit_fundamental_target: float = 7.0
-    exit_window_full_turns: int = 4
+    exit_window_full_turns: int = 8
     exit_closeable_stage_bonus: float = 0.06
     exit_haircut_base: float = 0.38
     exit_haircut_history_weight: float = 0.24
     exit_haircut_traction_weight: float = 0.20
     exit_haircut_fundamental_weight: float = 0.18
     exit_haircut_window_weight: float = 0.10
-    exit_now_min_turn: int = 8
-    emergency_exit_min_turn: int = 6
-    exit_market_maturity_full_turn: int = 8
-    exit_market_maturity_drag_per_missing_turn: float = 0.15
+    exit_now_min_turn: int = 56
+    emergency_exit_min_turn: int = 32
+    exit_market_maturity_full_turn: int = 48
+    exit_market_maturity_drag_per_missing_turn: float = 0.08
     exit_diligence_hit_drag: float = 0.08
     exit_risk_drag: float = 0.025
     exit_stress_drag: float = 0.03
@@ -163,10 +172,44 @@ class GameConfig:
     diligence_leak_process_bonus: float = 1.5
     diligence_leak_process_delay_turns: int = 1
     mid_window_volatility_drag: float = 0.15
-    event_repeat_cooldown_turns: int = 2
-    event_repeat_pressure_penalty: float = 4.0
-    max_single_event_share_warning: float = 0.45
-    target_average_game_length_min: float = 13.0
-    target_average_game_length_max: float = 16.0
-    missed_exit_penalty: float = 60.0
-    missed_exit_cash_discount: float = 0.80
+    event_repeat_cooldown_turns: int = 5
+    event_repeat_pressure_penalty: float = 5.0
+    max_single_event_share_warning: float = 0.40
+    target_average_game_length_min: float = 60.0
+    target_average_game_length_max: float = 64.0
+    missed_exit_penalty: float = 80.0
+    missed_exit_cash_discount: float = 0.60
+
+    max_offers_kept: int = 3
+    offer_lock_base: float = 0.68
+    offer_lock_maturity_weight: float = 0.22
+    offer_lock_frothy_bonus: float = 0.05
+    offer_lock_closeable_bonus: float = 0.05
+    offer_clawback_risk_delta: float = 12.0
+    offer_clawback_debt_delta: float = 1.1
+    offer_clawback_default_delta: float = 45.0
+    offer_clawback_stress_delta: float = 5.0
+    offer_clawback_scandal_delta: float = 10.0
+    final_offer_bonus: float = 1.08
+
+    quality_cap: int = 12
+    brand_cap: int = 12
+    team_cap: int = 10
+    moat_cap: int = 5
+    capacity_cap: int = 30
+    early_direct_quality_cap: int = 3
+    early_direct_brand_cap: int = 3
+    early_direct_team_cap: int = 4
+    product_progress_base: int = 1
+    brand_progress_base: int = 1
+    team_progress_base: int = 1
+
+    quarterly_review_enabled: bool = True
+    quarterly_review_stress_from_low_cash: float = 0.5
+    quarterly_review_brand_decay: int = 1
+    quarterly_review_inactive_brand_turns: int = 8
+    quarterly_review_idle_capacity_utilization_threshold: float = 0.35
+    quarterly_review_idle_capacity_stress: float = 0.5
+    quarterly_review_high_risk_diligence_gain: float = 0.4
+
+    scoring_recent_window: int = 8

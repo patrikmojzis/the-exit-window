@@ -59,26 +59,44 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
     loss_reasons: Counter[tuple[str, str]] = Counter()
     action_score: dict[str, list[float]] = defaultdict(list)
     game_lengths: list[int] = []
-    first_exit_turns: list[int] = []
+    first_banked_offer_turns: list[int] = []
+    first_final_exit_turns: list[int] = []
     final_exit_turns: list[int] = []
     term_sheet_first_turns: Counter[int] = Counter()
     exit_now_first_turns: Counter[int] = Counter()
-    exits_before_turn_8 = 0
-    games_ending_before_12 = 0
+    exits_before_final_phase = 0
+    games_ending_before_final_phase = 0
+    games_reaching_64 = 0
+    games_with_offer_before_40 = 0
+    banked_offers_per_game: list[int] = []
+    offer_clawbacks: list[float] = []
+    offer_usage_by_bot: Counter[str] = Counter()
+    final_exits_by_bot: Counter[str] = Counter()
+    offer_beats_current_count = 0
+    quarter_action_counts: Counter[tuple[int, str]] = Counter()
+    quarter_event_counts: Counter[tuple[int, str]] = Counter()
 
     for game_index in range(games):
         roster_bots = random.Random(seed + game_index).sample(bot_names, 6)
         result = run_game(seed + game_index, roster_bots, config=config)
         game = result.game
         game_lengths.append(game.world.turn)
-        if game.world.turn < 12:
-            games_ending_before_12 += 1
+        if game.world.turn < game.config.final_phase_start_turn:
+            games_ending_before_final_phase += 1
+        if game.world.turn >= game.config.max_turns:
+            games_reaching_64 += 1
         wins[result.winner_bot] += 1
+        game_offer_turns = [offer.turn for p in game.players.values() for offer in p.offers]
+        if game_offer_turns:
+            first_banked_offer_turns.append(min(game_offer_turns))
+            if min(game_offer_turns) < 40:
+                games_with_offer_before_40 += 1
+        banked_offers_per_game.append(len(game_offer_turns))
         game_exit_turns = [p.exit_turn for p in game.players.values() if p.exit_turn is not None]
         if game_exit_turns:
-            first_exit_turns.append(min(game_exit_turns))
+            first_final_exit_turns.append(min(game_exit_turns))
             final_exit_turns.append(max(game_exit_turns))
-            exits_before_turn_8 += sum(1 for turn in game_exit_turns if turn < game.config.exit_now_min_turn)
+            exits_before_final_phase += sum(1 for turn in game_exit_turns if turn < game.config.final_phase_start_turn)
 
         pid_to_bot = result.roster
         for pid, bot in pid_to_bot.items():
@@ -91,6 +109,12 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
             risk[bot].append(p.risk)
             if p.exit_turn is not None:
                 exit_turns[bot].append(p.exit_turn)
+                final_exits_by_bot[bot] += 1
+            if p.offers:
+                offer_usage_by_bot[bot] += len(p.offers)
+                offer_clawbacks.extend(offer.clawback for offer in p.offers)
+                if game._best_offer_value(pid) >= game.score_player(pid):
+                    offer_beats_current_count += 1
             if p.opening_action:
                 opening_actions[(bot, p.opening_action)] += 1
             if pid != result.winner_pid:
@@ -99,6 +123,8 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
         for entry in game.action_log:
             action_counts[(pid_to_bot[entry["player_id"]], entry["action"])] += 1
             action_by_turn[(entry["turn"], pid_to_bot[entry["player_id"]], entry["action"])] += 1
+            quarter = 1 + max(0, int(entry["turn"]) - 1) // game.config.quarter_length
+            quarter_action_counts[(quarter, entry["action"])] += 1
             action_score[entry["action"]].append(result.scores[entry["player_id"]])
         for action_name, counter in (("term_sheet", term_sheet_first_turns), ("exit_now", exit_now_first_turns)):
             turns = [entry["turn"] for entry in game.action_log if entry["action"] == action_name]
@@ -109,6 +135,8 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
             window_states_by_turn[turn][state] += 1
         for snapshot in game.market_history:
             turn = snapshot["turn"]
+            if snapshot.get("resolved_event"):
+                quarter_event_counts[(int(snapshot.get("quarter", 0)), str(snapshot["resolved_event"]))] += 1
             for key in ("market_sentiment", "investor_appetite", "public_trust", "scandal_pressure", "rate_environment", "buyer_diligence", "supply_pressure"):
                 market_by_turn[turn][key].append(snapshot[key])
 
@@ -132,12 +160,22 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
         "loss_reasons": loss_reasons,
         "action_score": action_score,
         "game_lengths": game_lengths,
-        "first_exit_turns": first_exit_turns,
+        "first_banked_offer_turns": first_banked_offer_turns,
+        "first_final_exit_turns": first_final_exit_turns,
         "final_exit_turns": final_exit_turns,
         "term_sheet_first_turns": term_sheet_first_turns,
         "exit_now_first_turns": exit_now_first_turns,
-        "exits_before_turn_8": exits_before_turn_8,
-        "games_ending_before_12": games_ending_before_12,
+        "exits_before_final_phase": exits_before_final_phase,
+        "games_ending_before_final_phase": games_ending_before_final_phase,
+        "games_reaching_64": games_reaching_64,
+        "games_with_offer_before_40": games_with_offer_before_40,
+        "banked_offers_per_game": banked_offers_per_game,
+        "offer_clawbacks": offer_clawbacks,
+        "offer_usage_by_bot": offer_usage_by_bot,
+        "final_exits_by_bot": final_exits_by_bot,
+        "offer_beats_current_count": offer_beats_current_count,
+        "quarter_action_counts": quarter_action_counts,
+        "quarter_event_counts": quarter_event_counts,
     }
 
 
@@ -146,20 +184,31 @@ def render_balance_report(data: dict[str, Any]) -> str:
     bot_names = data["bot_names"]
     action_total = sum(data["action_counts"].values())
     roadshow_total = sum(count for (_bot, action), count in data["action_counts"].items() if action == "roadshow")
+    stabilize_total = sum(count for (_bot, action), count in data["action_counts"].items() if action == "stabilize")
+    games_reaching_share = data["games_reaching_64"] / max(1, games)
+    offer_before_40_share = data["games_with_offer_before_40"] / max(1, games)
     lines = [
-        "# The Exit Window V4.1 Longform Balance Report",
+        "# The Exit Window V5 64-Turn Offer Ledger Balance Report",
         "",
         f"Games: {games}",
         f"Seed: {data['seed']}",
         "Players per game: 6, sampled from 8 bot archetypes by deterministic seed.",
         f"Average game length: {_mean(data['game_lengths']):.2f} turns.",
         f"Median game length: {_median(data['game_lengths']):.2f} turns.",
-        f"Average first exit turn: {_mean(data['first_exit_turns']):.2f}.",
-        f"Median first exit turn: {_median(data['first_exit_turns']):.2f}.",
+        f"Games reaching turn 64: {data['games_reaching_64']}/{games} ({games_reaching_share:.1%}).",
+        f"Average first banked offer turn: {_mean(data['first_banked_offer_turns']):.2f}.",
+        f"Median first banked offer turn: {_median(data['first_banked_offer_turns']):.2f}.",
+        f"Average first final exit turn: {_mean(data['first_final_exit_turns']):.2f}.",
+        f"Median first final exit turn: {_median(data['first_final_exit_turns']):.2f}.",
         f"Average final exit turn: {_mean(data['final_exit_turns']):.2f}.",
+        f"Banked offers per game: {_mean(data['banked_offers_per_game']):.2f}.",
+        f"Average offer clawback: {_mean(data['offer_clawbacks']):.2f}.",
+        f"Games with a banked offer before turn 40: {data['games_with_offer_before_40']}/{games} ({offer_before_40_share:.1%}).",
+        f"Best banked offer beats current score in {data['offer_beats_current_count']} player-results.",
         f"Roadshow share of actions: {roadshow_total / max(1, action_total):.1%}.",
-        f"Exits before turn 8: {data['exits_before_turn_8']}.",
-        f"Games ending before turn 12: {data['games_ending_before_12']}.",
+        f"Stabilize share of actions: {stabilize_total / max(1, action_total):.1%}.",
+        f"Final exits before final phase: {data['exits_before_final_phase']}.",
+        f"Games ending before final phase: {data['games_ending_before_final_phase']}.",
         "",
         "## V3 baseline for comparison",
         "",
@@ -205,6 +254,12 @@ def render_balance_report(data: dict[str, Any]) -> str:
     lines.append(f"- first term_sheet by game: {term_bits or 'none'}")
     lines.append(f"- first exit_now by game: {exit_bits or 'none'}")
 
+    lines += ["", "## Offer ledger by bot", ""]
+    for bot in bot_names:
+        lines.append(
+            f"- {bot}: banked offers {data['offer_usage_by_bot'][bot]}, final exits {data['final_exits_by_bot'][bot]}"
+        )
+
     lines += ["", "## Action frequencies", ""]
     for bot in bot_names:
         bot_actions = [(action, count) for (b, action), count in data["action_counts"].items() if b == bot]
@@ -220,6 +275,24 @@ def render_balance_report(data: dict[str, Any]) -> str:
                 turn_actions[action] += count
         bits = ", ".join(f"{action}:{count}" for action, count in turn_actions.most_common(8))
         lines.append(f"- turn {turn}: {bits}")
+
+    lines += ["", "## Quarter action counts", ""]
+    for quarter in sorted({quarter for quarter, _action in data["quarter_action_counts"]}):
+        quarter_actions = Counter()
+        for (q, action), count in data["quarter_action_counts"].items():
+            if q == quarter:
+                quarter_actions[action] += count
+        bits = ", ".join(f"{action}:{count}" for action, count in quarter_actions.most_common(8))
+        lines.append(f"- quarter {quarter}: {bits}")
+
+    lines += ["", "## Quarter event counts", ""]
+    for quarter in sorted({quarter for quarter, _event in data["quarter_event_counts"]}):
+        quarter_events = Counter()
+        for (q, event), count in data["quarter_event_counts"].items():
+            if q == quarter:
+                quarter_events[event] += count
+        bits = ", ".join(f"{event}:{count}" for event, count in quarter_events.most_common())
+        lines.append(f"- quarter {quarter}: {bits}")
 
     lines += ["", "## Opening actions", ""]
     for (bot, action), count in data["opening_actions"].most_common():
@@ -324,13 +397,20 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
             f"average game length is {avg_length:.2f}, outside target "
             f"{config.target_average_game_length_min:.1f}-{config.target_average_game_length_max:.1f}."
         )
-    median_first_exit = _median(data["first_exit_turns"])
-    if median_first_exit == median_first_exit and median_first_exit < 9:
-        flags.append(f"median first exit turn is too early at {median_first_exit:.2f}.")
-    if data["exits_before_turn_8"]:
-        flags.append(f"{data['exits_before_turn_8']} exits occurred before turn 8.")
-    if data["games_ending_before_12"]:
-        flags.append(f"{data['games_ending_before_12']} games ended before turn 12.")
+    if data["games_ending_before_final_phase"]:
+        flags.append(f"{data['games_ending_before_final_phase']} games ended before the final phase.")
+    if data["games_reaching_64"] / max(1, games) < 0.75:
+        flags.append(f"only {data['games_reaching_64'] / max(1, games):.1%} of games reached turn 64.")
+    median_offer = _median(data["first_banked_offer_turns"])
+    if median_offer == median_offer and not 24 <= median_offer <= 44:
+        flags.append(f"median first banked offer turn is off target at {median_offer:.2f}.")
+    median_final_exit = _median(data["first_final_exit_turns"])
+    if median_final_exit == median_final_exit and median_final_exit < config.final_phase_start_turn:
+        flags.append(f"median first final exit turn is too early at {median_final_exit:.2f}.")
+    if data["exits_before_final_phase"]:
+        flags.append(f"{data['exits_before_final_phase']} final exits occurred before final phase.")
+    if data["games_with_offer_before_40"] / max(1, games) < 0.5:
+        flags.append("more than 50% of games have no banked offer before turn 40.")
     win_rates = {
         bot: data["wins"][bot] / max(1, data["appearances"][bot])
         for bot in bot_names
@@ -349,8 +429,9 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
             flags.append(f"{event} dominates event mix at {share:.1%}.")
     action_total = sum(data["action_counts"].values())
     roadshow_total = sum(count for (_bot, action), count in data["action_counts"].items() if action == "roadshow")
-    if action_total and roadshow_total / action_total > 0.18:
-        flags.append(f"roadshow is {roadshow_total / action_total:.1%} of all actions.")
+    stabilize_total = sum(count for (_bot, action), count in data["action_counts"].items() if action == "stabilize")
+    if action_total and stabilize_total / action_total > 0.18:
+        flags.append(f"stabilize is {stabilize_total / action_total:.1%} of all actions.")
 
     state_counts: Counter[str] = Counter()
     for counts in data["window_states_by_turn"].values():
@@ -370,6 +451,12 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
     for action in ("clean_capital", "blitz_expand"):
         if action_totals[action] == 0:
             flags.append(f"{action} is zero-use in this smoke.")
+    for bot in ("toxic_blitz", "hoarder_supply_shark"):
+        if data["offer_usage_by_bot"][bot] == 0:
+            flags.append(f"{bot} banked no offers.")
+    for bot in ("price_war_griefer", "hoarder_supply_shark", "patent_sleeper"):
+        if win_rates.get(bot, 0.0) == 0.0:
+            flags.append(f"{bot} has 0% win rate.")
     for action in ("hedge", "sell_inputs", "hire"):
         if 0 < action_totals[action] < games * 0.04:
             flags.append(f"{action} remains niche at {action_totals[action]} uses.")
@@ -381,14 +468,14 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
             flags.append(f"{bot} has high avg score ({avg_scores[bot]:.1f}) but low win rate ({win_rates[bot]:.1%}).")
 
     expected_exit = {
-        "clean_growth": (12.0, 16.0),
-        "toxic_blitz": (10.0, 16.0),
-        "patent_sleeper": (12.0, 16.0),
-        "hoarder_supply_shark": (12.0, 16.0),
-        "regulator_diligence_shark": (12.0, 16.0),
-        "lean_operator": (12.0, 16.0),
-        "price_war_griefer": (12.0, 16.0),
-        "exit_timer": (12.0, 16.0),
+        "clean_growth": (56.0, 64.0),
+        "toxic_blitz": (56.0, 64.0),
+        "patent_sleeper": (56.0, 64.0),
+        "hoarder_supply_shark": (56.0, 64.0),
+        "regulator_diligence_shark": (56.0, 64.0),
+        "lean_operator": (56.0, 64.0),
+        "price_war_griefer": (56.0, 64.0),
+        "exit_timer": (56.0, 64.0),
     }
     for bot, (low, high) in expected_exit.items():
         avg_exit = _mean(data["exit_turns"][bot])

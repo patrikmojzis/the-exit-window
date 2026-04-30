@@ -1,6 +1,6 @@
 # The Exit Window
 
-Pure Python V4.1 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about buying timing with liabilities and escaping before diligence catches up.
+Pure Python V5 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about building value, banking buyer offers, surviving clawbacks, and closing in the final market cycle.
 
 No UI yet. This repo is the economy probe: deterministic engine, bot harness, tests, and generated balance report.
 
@@ -109,17 +109,17 @@ print({"history_len": len(get(f"/games/{game_id}/history")["history"])})
 PY
 ```
 
-Expected shape: created payload has `game_id`, `players`, and `public`; legal actions contain `action_id`, cost, `requirements`, `requires`, effect summaries, `stage`, `turns_remaining`, `expected_haircut`, `earliest_legal_turn`, `blocked_by_timing`, raw/effective window scores, `market_maturity`, `expected_game_phase`, `posture_effects`, risk warning, and legality; resolved turns contain `turn`, public/private reports, resolved event, and next warning.
+Expected shape: created payload has `game_id`, `players`, and `public`; legal actions contain `action_id`, cost, `requirements`, `requires`, effect summaries, `stage`, `turns_remaining`, `expected_haircut`, `earliest_legal_turn`, `blocked_by_timing`, raw/effective window scores, `market_maturity`, `expected_game_phase`, `quarter`, `turn_in_quarter`, `offer_preview`, `posture_effects`, risk warning, and legality; resolved turns contain `turn`, public/private reports, resolved event, and next warning.
 
-## V4.1 Longform Pacing
+## V5 64-Turn Offer Ledger
 
-Default matches are 16 turns. `term_sheet` is not legal before turn 3. Normal `exit_now` is not legal before turn 8. Frothy emergency exits are not legal before turn 6 and take a 0.55 score penalty.
+Default matches are 64 turns across 8 quarters. Most games run to the final phase; `exit_now` before turn 56 banks a buyer offer instead of eliminating the player. Players keep operating, and later debt, risk, defaults, stress, and scandal pressure can claw back banked offers.
 
-`term_sheet` starts a buyer process: `exclusive -> diligence -> closeable -> expired`. The stage durations are 2, 2, and 3 turns. `exit_now` needs `buyer_process_stage == "closeable"` plus an `open` or `frothy` exit window.
+`term_sheet` starts a buyer process: `exclusive -> diligence -> closeable -> expired`. The stage durations are 4, 4, and 4 turns. Pre-final `exit_now` needs `buyer_process_stage == "closeable"` plus an `open` or `frothy` window and records an offer. Final-phase `exit_now` can end the player's active game.
 
-The public market has maturity gating. Reports expose both `raw_exit_window_score` and `effective_exit_window_score`; early turns apply a drag so hype can create signals before it creates a stable full exit market.
+Reports expose quarter, turn-in-quarter, phase, raw/effective window score, market maturity, public offer bands, and private exact offer/clawback details. Legal actions include `offer_preview`, `quarter`, `turn_in_quarter`, `earliest_legal_turn`, `blocked_by_timing`, and `expected_game_phase`.
 
-Exit valuation now gets a diligence haircut from operating history, utilization, fundamentals, window patience, process stage, risk, stress, toxic debt, buyer diligence, and prior diligence hits. A term sheet gives access to timing, not a flat score bonus.
+V5 also slows longform progression: product, brand, and team improvements use progress tracks after early levels; patents take longer but can stack; quarterly reviews decay neglected brands and punish idle capacity; repeated stabilize is fatigued.
 
 ## Use The Engine
 
@@ -168,4 +168,4 @@ The harness samples 6 bots from 8 archetypes each game by deterministic seed, be
 
 ## Current Balance Read
 
-The latest generated report intentionally calls out remaining balance smells. V4.1 hits the longform pacing target, but dumb-bot balance is not solved: clean/regulator are too strong and hoarder/price-war are too weak.
+The latest generated report intentionally calls out remaining balance smells. V5 hits the 64-turn lifecycle target and offer-ledger behavior, but dumb-bot balance is not solved: clean/hoarder are above the 35% smell line, price-war and exit-timer are dead in the seed-999 smoke, and stabilize is still overused.

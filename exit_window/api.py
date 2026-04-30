@@ -10,7 +10,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from .bots import BOT_REGISTRY
@@ -133,7 +133,7 @@ def make_handler(service: GameService) -> type[BaseHTTPRequestHandler]:
                             self._send(200, service.private_state(game_id, player_id))
                             return
                         if method == "GET" and len(parts) == 5 and parts[4] == "legal-actions":
-                            include = "include_unavailable=true" in parsed.query
+                            include = _query_bool(parsed.query, "include_unavailable")
                             self._send(200, service.legal_actions(game_id, player_id, include_unavailable=include))
                             return
                         if method == "POST" and len(parts) == 5 and parts[4] == "orders":
@@ -161,6 +161,11 @@ def make_handler(service: GameService) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(body)
 
     return Handler
+
+
+def _query_bool(query: str, key: str) -> bool:
+    value = parse_qs(query).get(key, ["false"])[-1].lower()
+    return value in {"1", "true", "yes", "on"}
 
 
 def _jsonify_simulation(data: dict[str, Any]) -> dict[str, Any]:

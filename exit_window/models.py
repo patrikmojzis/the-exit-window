@@ -20,6 +20,7 @@ BASE_ACTIONS = (
     "clean_capital",
     "toxic_capital",
     "roadshow",
+    "term_sheet",
 )
 
 DIRTY_ACTIONS = (
@@ -111,6 +112,7 @@ class PlayerState:
     diligence_hits: int = 0
     opponents_exposed: int = 0
     exit_forecast: str | None = None
+    term_sheet_turns: int = 0
     opening_action: str | None = None
     last_real_units: int = 0
     last_reported_units: float = 0.0

@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from exit_window import ExitWindowGame, GameConfig, Order
-from exit_window.api import GameService
+from exit_window.api import GameService, _query_bool
 from exit_window.sim import run_game
 
 
@@ -119,6 +119,20 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(game.players["a"].exited)
         self.assertIsNotNone(game.players["a"].exit_score)
 
+    def test_term_sheet_locks_short_exit_bonus(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=81)
+        game.world.exit_window_score = 6.4
+        game.world.exit_window_trend = 1
+
+        self.assertIn("term_sheet", {option.action for option in game.legal_actions("a")})
+        game.play_turn([Order("a", "term_sheet"), Order("b", "stabilize")])
+
+        self.assertTrue(game.players["a"].prepared_exit)
+        self.assertGreater(game.players["a"].term_sheet_turns, 0)
+        boosted = game.score_player("a")
+        game.players["a"].term_sheet_turns = 0
+        self.assertGreater(boosted, game.score_player("a"))
+
     def test_seed_reproducibility(self) -> None:
         bots = [
             "clean_growth",
@@ -183,7 +197,11 @@ class EngineTests(unittest.TestCase):
         early.play_turn([Order("toxic", "toxic_capital", "discount"), Order("clean", "product")])
         early.play_turn([Order("toxic", "rollup_acquisition", "discount"), Order("clean", "product")])
         early.play_turn([Order("toxic", "fake_traction", "discount"), Order("clean", "brand")])
+        early.world.exit_window_score = 8.0
+        early.world.exit_window_trend = 1.0
         early.play_turn([Order("toxic", "exit_prepare"), Order("clean", "brand")])
+        early.world.exit_window_score = 8.0
+        early.world.exit_window_trend = 1.0
         early.play_turn([Order("toxic", "exit_now"), Order("clean", "product")])
 
         self.assertGreater(early.final_scores()["toxic"], early.final_scores()["clean"])
@@ -248,6 +266,11 @@ class EngineTests(unittest.TestCase):
 
         self.assertEqual(resolved["report"]["turn"], 1)
         self.assertEqual(len(service.game_history(game_id)["history"]), 1)
+
+    def test_api_include_unavailable_query_parsing_is_not_brittle(self) -> None:
+        self.assertTrue(_query_bool("foo=bar&include_unavailable=true", "include_unavailable"))
+        self.assertTrue(_query_bool("include_unavailable=1", "include_unavailable"))
+        self.assertFalse(_query_bool("include_unavailable=false", "include_unavailable"))
 
 
 if __name__ == "__main__":

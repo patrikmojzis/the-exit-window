@@ -46,6 +46,10 @@ def _matches(order: Order, legal: list[ActionOption]) -> bool:
 
 
 def _target_dirty_leader(game: ExitWindowGame, player_id: str) -> str | None:
+    public_players = game.public_report()["players"]
+    risk_points = {"low": 0.0, "medium": 1.0, "high": 2.0, "toxic": 3.0}
+    stress_points = {"calm": 0.0, "strained": 0.5, "high": 1.2, "critical": 2.0}
+    debt_points = {"light": 0.0, "moderate": 0.6, "heavy": 1.4, "distressed": 2.2}
     candidates = [
         p
         for pid, p in game.players.items()
@@ -55,12 +59,28 @@ def _target_dirty_leader(game: ExitWindowGame, player_id: str) -> str | None:
         return None
     target = max(
         candidates,
-        key=lambda p: (
-            p.risk + p.stress * 0.6 + p.toxic_debt / 8.0 + p.fake_exposure * 2.0 - p.diligence_hits * 2.5,
-            game.score_player(p.player_id),
-        ),
+        key=lambda p: _public_target_score(public_players[p.player_id], risk_points, stress_points, debt_points),
     )
     return target.player_id
+
+
+def _public_target_score(
+    public: dict[str, object],
+    risk_points: dict[str, float],
+    stress_points: dict[str, float],
+    debt_points: dict[str, float],
+) -> float:
+    risk_band = str(public["risk_band"])
+    stress_band = str(public["stress_band"])
+    debt_band = str(public["debt_band"])
+    return (
+        risk_points[risk_band] * 2.2
+        + stress_points[stress_band]
+        + debt_points[debt_band] * 1.4
+        + float(public["last_reported_units"]) * 0.08
+        + float(public["market_share_estimate"]) * 4.0
+        + int(public["visible_scandals"]) * 0.8
+    )
 
 
 def _exit_preferences(
@@ -89,6 +109,7 @@ def clean_growth(game: ExitWindowGame, player_id: str) -> Order:
     posture = "premium" if p.quality + p.brand + p.moat >= 5 else "standard"
     prefs = _exit_preferences(game, player_id, score_threshold=130.0)
     prefs += [
+        Order(player_id, "hire", posture) if p.team < 3 and p.cash >= 9 and p.quality >= 3 else Order(player_id, "product", posture),
         Order(player_id, "product", posture) if p.quality < 4 else Order(player_id, "brand", posture),
         Order(player_id, "expand", "standard") if p.capacity < 9 else Order(player_id, "brand", posture),
         Order(player_id, "clean_capital") if p.cash < 7 else Order(player_id, "hire", posture),
@@ -100,7 +121,11 @@ def toxic_blitz(game: ExitWindowGame, player_id: str) -> Order:
     p = game.players[player_id]
     state = game.exit_window_state()
     prefs: list[Order] = []
+    if state in {"opening", "open"} and p.fake_exposure < 1.5 and not p.prepared_exit and 2 <= game.world.turn <= 4:
+        prefs.append(Order(player_id, "fake_traction", "discount"))
     prefs += _exit_preferences(game, player_id, eager=state in {"open", "frothy"} or p.fake_exposure >= 1.5)
+    if state in {"open", "frothy"} and p.fake_exposure >= 1.0 and not p.prepared_exit:
+        prefs.insert(0, Order(player_id, "exit_now"))
     if state in {"opening", "open", "frothy"} and p.prepared_exit:
         prefs.insert(0, Order(player_id, "exit_now"))
     if p.stress >= 3:
@@ -131,6 +156,7 @@ def patent_sleeper(game: ExitWindowGame, player_id: str) -> Order:
     prefs = _exit_preferences(game, player_id, eager=p.moat >= 2 and game.world.turn >= 8, score_threshold=140.0) if game.world.turn >= 6 else []
     prefs += [
         Order(player_id, "accelerated_moat", "standard") if game.world.turn == 1 and p.moat + len(p.pending_moats) < 2 else Order(player_id, "patent", "standard") if game.world.turn <= 3 and p.moat + len(p.pending_moats) < 2 else Order(player_id, "product", posture),
+        Order(player_id, "hire", posture) if p.moat >= 1 and p.team < 4 and p.cash >= 8 else Order(player_id, "brand", posture),
         Order(player_id, "accelerated_moat", "standard") if p.cash >= 10 and p.stress <= 1.5 and p.moat + len(p.pending_moats) < 2 else Order(player_id, "brand", posture),
         Order(player_id, "product", posture),
         Order(player_id, "brand", posture),
@@ -141,10 +167,10 @@ def patent_sleeper(game: ExitWindowGame, player_id: str) -> Order:
 
 def hoarder_supply_shark(game: ExitWindowGame, player_id: str) -> Order:
     p = game.players[player_id]
-    prefs = _exit_preferences(game, player_id, eager=p.cash >= 34 and game.world.turn >= 7, score_threshold=125.0)
+    prefs = _exit_preferences(game, player_id, eager=p.cash >= 28 and game.world.turn >= 6, score_threshold=118.0)
     prefs += [
-        Order(player_id, "sell_inputs", "discount") if game.world.supply_pressure >= 3.0 or game.world.input_cost >= 2.3 or p.inventory >= 9 else Order(player_id, "hoard", "discount"),
-        Order(player_id, "hoard", "discount") if p.inventory < 8 and p.cash >= 10 and game.world.regulatory_heat < 6 else Order(player_id, "sell_inputs", "discount"),
+        Order(player_id, "sell_inputs", "discount") if game.world.supply_pressure >= 1.5 or game.world.input_cost >= 1.8 or p.inventory >= 4 else Order(player_id, "hoard", "discount"),
+        Order(player_id, "hoard", "discount") if p.inventory < 5 and p.cash >= 10 and game.world.regulatory_heat < 5.5 else Order(player_id, "sell_inputs", "discount"),
         Order(player_id, "clean_capital", "discount") if p.cash < 7 else Order(player_id, "brand", "standard"),
         Order(player_id, "expand", "discount"),
         Order(player_id, "brand", "standard"),
@@ -160,13 +186,14 @@ def regulator_diligence_shark(game: ExitWindowGame, player_id: str) -> Order:
         t = game.players[target]
         target_dirt = t.risk + t.stress * 0.6 + t.toxic_debt / 8.0 + t.fake_exposure * 2.0
     prefs = _exit_preferences(game, player_id, score_threshold=120.0)
-    if target and target_dirt >= 4.2 and game.players[target].diligence_hits < 2:
+    if target and target_dirt >= 3.2 and game.players[target].diligence_hits < 3:
         prefs.append(Order(player_id, "diligence_leak", "standard", target_id=target))
     if game.world.regulatory_heat >= 4:
         prefs.append(Order(player_id, "lobby", "standard"))
     elif game.world.queued_event == "regulatory_enforcement":
         prefs.append(Order(player_id, "hedge", "standard", category="regulation"))
     prefs += [
+        Order(player_id, "hire", "standard") if game.players[player_id].team < 3 and game.players[player_id].cash >= 8 else Order(player_id, "product", "standard"),
         Order(player_id, "roadshow", "standard") if game.exit_window_state() in {"opening", "open"} and not game.players[player_id].prepared_exit else Order(player_id, "product", "standard"),
         Order(player_id, "product", "standard") if game.players[player_id].quality < 3 else Order(player_id, "brand", "standard"),
         Order(player_id, "brand", "standard"),
@@ -190,12 +217,15 @@ def lean_operator(game: ExitWindowGame, player_id: str) -> Order:
     prefs = _exit_preferences(
         game,
         player_id,
-        eager=game.world.turn >= 3 and game.exit_window_state() in {"open", "frothy"} and p.default_count == 0,
+        eager=game.world.turn >= 5 and game.exit_window_state() in {"open", "frothy"} and p.default_count == 0,
         score_threshold=105.0,
     )
-    if warning and warning not in {"demand_boom", "demand_backlash"}:
+    if p.quality < 3:
+        prefs.append(Order(player_id, "product", "standard"))
+    if warning and warning not in {"demand_boom", "demand_backlash"} and category not in p.hedges and game.world.turn <= 6:
         prefs.append(Order(player_id, "hedge", "standard", category=category))
     prefs += [
+        Order(player_id, "hire", "standard") if p.team < 3 and p.cash >= 9 and game.world.turn <= 4 else Order(player_id, "roadshow", "standard"),
         Order(player_id, "roadshow", "standard") if game.world.turn <= 2 or game.exit_window_state() in {"opening", "open"} else Order(player_id, "stabilize", "standard"),
         Order(player_id, "stabilize", "standard") if p.stress > 1.5 or p.risk > 2 else Order(player_id, "product", "standard"),
         Order(player_id, "roadshow", "standard") if game.exit_window_state() == "opening" and not p.prepared_exit else Order(player_id, "brand", "standard"),
@@ -209,7 +239,12 @@ def lean_operator(game: ExitWindowGame, player_id: str) -> Order:
 
 def price_war_griefer(game: ExitWindowGame, player_id: str) -> Order:
     p = game.players[player_id]
-    prefs = _exit_preferences(game, player_id, eager=p.risk >= 4 and game.exit_window_state() in {"open", "frothy"})
+    prefs = _exit_preferences(
+        game,
+        player_id,
+        eager=game.world.turn >= 4 and game.exit_window_state() in {"open", "frothy"},
+        score_threshold=95.0,
+    )
     if p.stress >= 3:
         prefs.append(Order(player_id, "stabilize", "dump"))
     if game.exit_window_state() in {"opening", "open"} and p.fake_exposure < 1.0 and game.world.turn <= 5:
@@ -226,10 +261,12 @@ def price_war_griefer(game: ExitWindowGame, player_id: str) -> Order:
 
 def exit_timer(game: ExitWindowGame, player_id: str) -> Order:
     p = game.players[player_id]
+    score = game.score_player(player_id)
+    ready_to_exit = p.term_sheet_turns > 0 and (score >= 116 or game.exit_window_state() == "frothy" or game.world.turn >= 4)
     if game.exit_window_state() in {"opening", "open"} and p.risk < 4 and p.fake_exposure < 1.0 and not p.prepared_exit:
-        prefs: list[Order] = [Order(player_id, "fake_traction", "standard"), Order(player_id, "exit_now"), Order(player_id, "exit_prepare")]
+        prefs: list[Order] = [Order(player_id, "term_sheet", "standard"), Order(player_id, "fake_traction", "standard"), Order(player_id, "exit_now"), Order(player_id, "exit_prepare")]
     else:
-        prefs = [Order(player_id, "exit_now"), Order(player_id, "exit_prepare")]
+        prefs = [Order(player_id, "exit_now") if ready_to_exit else Order(player_id, "product", "standard"), Order(player_id, "term_sheet", "standard"), Order(player_id, "exit_prepare")]
     prefs += [
         Order(player_id, "roadshow", "standard") if game.world.turn <= 2 or game.exit_window_state() == "closed" else Order(player_id, "exit_prepare", "standard"),
         Order(player_id, "toxic_capital", "standard") if p.cash < 9 and game.world.turn <= 4 else Order(player_id, "brand", "standard"),

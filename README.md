@@ -1,6 +1,6 @@
 # The Exit Window
 
-Pure Python V2 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about buying timing with liabilities and escaping before diligence catches up.
+Pure Python V3 engine/simulator/API for **The Exit Window**, an async simultaneous-turn economic strategy game about buying timing with liabilities and escaping before diligence catches up.
 
 No UI yet. This repo is the economy probe: deterministic engine, bot harness, tests, and generated balance report.
 
@@ -40,6 +40,37 @@ curl -s -X POST localhost:8000/games/{game_id}/players/a/orders \
   -d '{"action":"product","posture":"standard"}'
 ```
 
+Executable smoke flow, with the API server already running:
+
+```bash
+python3 - <<'PY'
+import json
+import urllib.request
+
+BASE = "http://127.0.0.1:8000"
+
+def post(path, payload):
+    body = json.dumps(payload).encode()
+    req = urllib.request.Request(BASE + path, data=body, method="POST", headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(req).read())
+
+def get(path):
+    return json.loads(urllib.request.urlopen(BASE + path).read())
+
+created = post("/games", {"player_ids": ["a", "b"], "seed": 7})
+game_id = created["game_id"]
+print({"created_keys": sorted(created), "players": created["players"]})
+print({"first_legal": get(f"/games/{game_id}/players/a/legal-actions?include_unavailable=1")["actions"][0]})
+print(post(f"/games/{game_id}/players/a/orders", {"action": "product", "posture": "standard"}))
+print(post(f"/games/{game_id}/players/b/orders", {"action": "brand", "posture": "standard"}))
+resolved = post(f"/games/{game_id}/resolve", {})
+print({"report_keys": sorted(resolved["report"]), "turn": resolved["report"]["turn"]})
+print({"history_len": len(get(f"/games/{game_id}/history")["history"])})
+PY
+```
+
+Expected shape: created payload has `game_id`, `players`, and `public`; legal actions contain `action_id`, cost, requirements, effect summaries, risk warning, and legality; resolved turns contain `turn`, public/private reports, resolved event, and next warning.
+
 ## Use The Engine
 
 ```python
@@ -56,6 +87,8 @@ report = game.play_turn([
 print(report.public)
 print(report.private["a"])
 ```
+
+`legal_actions(player_id)` returns only currently playable options. Use `action_options(player_id, include_unavailable=True)` when an agent wants every action plus illegal reasons.
 
 ## Package Layout
 
@@ -85,4 +118,4 @@ The harness samples 6 bots from 8 archetypes each game by deterministic seed, be
 
 ## Current Balance Read
 
-The latest generated report intentionally calls out remaining balance smells. V2 is playable for agents, not solved.
+The latest generated report intentionally calls out remaining balance smells. V3 is playable for agents, not solved.

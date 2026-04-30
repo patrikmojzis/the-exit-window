@@ -119,7 +119,7 @@ def render_balance_report(data: dict[str, Any]) -> str:
     games = data["games"]
     bot_names = data["bot_names"]
     lines = [
-        "# The Exit Window V2 Balance Report",
+        "# The Exit Window V3 Balance Report",
         "",
         f"Games: {games}",
         f"Seed: {data['seed']}",
@@ -139,6 +139,13 @@ def render_balance_report(data: dict[str, Any]) -> str:
             f"- {bot}: {wins}/{apps} appearances = {wins / max(1, apps):.1%}; "
             f"avg score {avg_score:.1f}; avg exit turn {exit_text}; default rate {default_rate:.1%}"
         )
+
+    red_flags = _red_flags(data)
+    lines += ["", "## Red flags", ""]
+    if red_flags:
+        lines.extend(f"- {flag}" for flag in red_flags)
+    else:
+        lines.append("- None tripped in this smoke run. Suspiciously wholesome, but acceptable.")
 
     lines += ["", "## Event frequencies", ""]
     for event, count in data["event_counts"].most_common():
@@ -250,6 +257,69 @@ def regression_snapshots(seeds: list[int], games: int = 120) -> str:
         bits = ", ".join(f"{bot}:{rate:.1%}" for bot, rate in leaders)
         lines.append(f"- seed {seed}, games {games}: {bits}")
     return "\n".join(lines) + "\n"
+
+
+def _red_flags(data: dict[str, Any]) -> list[str]:
+    games = data["games"]
+    bot_names = data["bot_names"]
+    flags: list[str] = []
+    win_rates = {
+        bot: data["wins"][bot] / max(1, data["appearances"][bot])
+        for bot in bot_names
+    }
+    for bot, rate in sorted(win_rates.items(), key=lambda item: item[1], reverse=True):
+        if rate > 0.35:
+            flags.append(f"{bot} clears 35% win-rate smell line at {rate:.1%}.")
+        elif rate < 0.05:
+            flags.append(f"{bot} is below the 5% floor at {rate:.1%}; treat as underpowered unless intentional.")
+
+    event_total = sum(data["event_counts"].values())
+    if event_total:
+        event, count = data["event_counts"].most_common(1)[0]
+        share = count / event_total
+        if share > 0.50:
+            flags.append(f"{event} dominates event mix at {share:.1%}.")
+
+    state_counts: Counter[str] = Counter()
+    for counts in data["window_states_by_turn"].values():
+        state_counts.update(counts)
+    state_total = sum(state_counts.values())
+    if state_total:
+        frothy_share = state_counts["frothy"] / state_total
+        if frothy_share > 0.35:
+            flags.append(f"frothy window appears in {frothy_share:.1%} of observed turn states.")
+
+    action_totals: Counter[str] = Counter()
+    for (_, action), count in data["action_counts"].items():
+        action_totals[action] += count
+    for action in VALID_ACTIONS:
+        if action_totals[action] == 0:
+            flags.append(f"{action} used 0 times by bots.")
+    for action in ("hedge", "sell_inputs", "hire"):
+        if 0 < action_totals[action] < games * 0.04:
+            flags.append(f"{action} remains niche at {action_totals[action]} uses.")
+
+    avg_scores = {bot: _mean(data["scores"][bot]) for bot in bot_names}
+    score_median = statistics.median(avg_scores.values()) if avg_scores else float("nan")
+    for bot in bot_names:
+        if avg_scores[bot] > score_median and win_rates[bot] < 0.05:
+            flags.append(f"{bot} has high avg score ({avg_scores[bot]:.1f}) but low win rate ({win_rates[bot]:.1%}).")
+
+    expected_exit = {
+        "clean_growth": (6.5, 10.5),
+        "toxic_blitz": (3.0, 5.5),
+        "patent_sleeper": (6.5, 10.5),
+        "hoarder_supply_shark": (6.5, 10.8),
+        "regulator_diligence_shark": (5.0, 10.0),
+        "lean_operator": (3.0, 7.5),
+        "price_war_griefer": (3.5, 7.5),
+        "exit_timer": (2.5, 5.5),
+    }
+    for bot, (low, high) in expected_exit.items():
+        avg_exit = _mean(data["exit_turns"][bot])
+        if avg_exit == avg_exit and not low <= avg_exit <= high:
+            flags.append(f"{bot} exits off-tempo at avg turn {avg_exit:.2f} (expected {low:.1f}-{high:.1f}).")
+    return flags
 
 
 def _mean(values: list[float | int]) -> float:

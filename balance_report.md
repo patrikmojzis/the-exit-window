@@ -1,4 +1,4 @@
-# The Exit Window V2 Balance Report
+# The Exit Window V3 Balance Report
 
 Games: 500
 Seed: 42
@@ -6,144 +6,151 @@ Players per game: 6, sampled from 8 bot archetypes by deterministic seed.
 
 ## Win rate by bot
 
-- clean_growth: 114/387 appearances = 29.5%; avg score 127.7; avg exit turn 8.40; default rate 3.1%
-- toxic_blitz: 152/354 appearances = 42.9%; avg score 128.5; avg exit turn 4.11; default rate 3.4%
-- patent_sleeper: 38/374 appearances = 10.2%; avg score 115.2; avg exit turn 8.72; default rate 3.2%
-- hoarder_supply_shark: 13/378 appearances = 3.4%; avg score 92.3; avg exit turn 9.83; default rate 0.0%
-- regulator_diligence_shark: 17/362 appearances = 4.7%; avg score 102.6; avg exit turn 8.23; default rate 3.3%
-- lean_operator: 23/393 appearances = 5.9%; avg score 125.8; avg exit turn 4.38; default rate 0.0%
-- price_war_griefer: 125/367 appearances = 34.1%; avg score 72.8; avg exit turn 5.09; default rate 34.6%
-- exit_timer: 18/385 appearances = 4.7%; avg score 117.4; avg exit turn 3.37; default rate 0.0%
+- clean_growth: 85/387 appearances = 22.0%; avg score 103.8; avg exit turn 8.81; default rate 0.0%
+- toxic_blitz: 53/354 appearances = 15.0%; avg score -32.7; avg exit turn 4.00; default rate 40.4%
+- patent_sleeper: 99/374 appearances = 26.5%; avg score 92.7; avg exit turn 9.57; default rate 0.0%
+- hoarder_supply_shark: 34/378 appearances = 9.0%; avg score 74.6; avg exit turn 7.00; default rate 0.0%
+- regulator_diligence_shark: 77/362 appearances = 21.3%; avg score 64.3; avg exit turn 8.85; default rate 29.8%
+- lean_operator: 24/393 appearances = 6.1%; avg score 80.7; avg exit turn 5.19; default rate 0.0%
+- price_war_griefer: 87/367 appearances = 23.7%; avg score 55.8; avg exit turn 4.77; default rate 6.5%
+- exit_timer: 41/385 appearances = 10.6%; avg score 89.9; avg exit turn 3.86; default rate 0.0%
+
+## Red flags
+
+- None tripped in this smoke run. Suspiciously wholesome, but acceptable.
 
 ## Event frequencies
 
-- demand_boom: 3909
-- demand_backlash: 138
-- rate_shock: 127
-- regulatory_enforcement: 25
+- demand_boom: 1851
+- rate_shock: 1202
+- demand_backlash: 824
+- regulatory_enforcement: 785
+- supply_crunch: 38
 
 ## Action frequencies
 
-- clean_growth (3303): brand:326, clean_capital:36, exit_now:375, exit_prepare:1381, expand:24, product:1161
-- toxic_blitz (1548): blitz_expand:48, exit_now:342, exit_prepare:354, rollup_acquisition:354, stabilize:60, toxic_capital:390
-- patent_sleeper (3301): accelerated_moat:374, brand:99, clean_capital:130, exit_now:362, exit_prepare:623, patent:374, product:1339
-- hoarder_supply_shark (3758): brand:82, exit_now:366, exit_prepare:1770, hoard:1516, sell_inputs:24
-- regulator_diligence_shark (3052): clean_capital:36, diligence_leak:398, exit_now:350, exit_prepare:1258, lobby:241, product:500, roadshow:269
-- lean_operator (1721): exit_now:393, exit_prepare:393, hedge:18, roadshow:917
-- price_war_griefer (1951): brand:12, exit_now:355, exit_prepare:470, fake_traction:367, stabilize:72, subsidized_dump:675
-- exit_timer (1296): exit_now:385, exit_prepare:19, fake_traction:385, roadshow:507
+- clean_growth (4034): brand:392, clean_capital:197, exit_now:191, exit_prepare:889, expand:418, hire:394, product:1553
+- toxic_blitz (2768): blitz_expand:169, brand:143, exit_now:205, exit_prepare:234, fake_traction:354, rollup_acquisition:354, stabilize:869, subsidized_dump:86, toxic_capital:354
+- patent_sleeper (4060): accelerated_moat:76, brand:1065, clean_capital:107, exit_now:176, exit_prepare:472, hire:448, patent:374, product:1342
+- hoarder_supply_shark (3731): brand:14, exit_now:161, exit_prepare:463, hoard:1250, sell_inputs:1843
+- regulator_diligence_shark (3887): brand:200, clean_capital:404, diligence_leak:657, exit_now:145, exit_prepare:690, hedge:248, hire:362, lobby:112, product:1069
+- lean_operator (3122): exit_now:234, exit_prepare:363, hedge:420, hire:301, product:786, roadshow:616, stabilize:402
+- price_war_griefer (2306): brand:40, exit_now:367, exit_prepare:367, fake_traction:367, stabilize:335, subsidized_dump:830
+- exit_timer (2357): brand:31, clean_capital:180, exit_now:297, product:1052, roadshow:412, term_sheet:385
 
 ## Actions by turn
 
-- turn 1: roadshow:778, product:749, hoard:378, patent:374, subsidized_dump:367, toxic_capital:354
-- turn 2: roadshow:721, product:525, fake_traction:498, hoard:378, accelerated_moat:374, rollup_acquisition:354, subsidized_dump:132, hedge:18
-- turn 3: exit_prepare:779, product:761, hoard:378, fake_traction:254, exit_now:244, diligence_leak:236, roadshow:193, lobby:82
-- turn 4: exit_now:901, exit_prepare:432, product:374, hoard:332, brand:330, subsidized_dump:139, diligence_leak:138, lobby:109
-- turn 5: exit_prepare:1001, exit_now:420, product:263, clean_capital:82, brand:41, diligence_leak:12, hoard:12, stabilize:12
-- turn 6: exit_prepare:971, product:292, brand:94, exit_now:30, stabilize:24, lobby:12, clean_capital:12
-- turn 7: exit_prepare:1212, exit_now:121, clean_capital:12, brand:12, subsidized_dump:12, product:12, expand:12, stabilize:12
-- turn 8: exit_prepare:1067, exit_now:145, clean_capital:24, lobby:12, brand:12, stabilize:12, toxic_capital:12
-- turn 9: exit_prepare:806, exit_now:261, clean_capital:12, hoard:12, brand:12, product:12, expand:12, stabilize:12
-- turn 10: exit_now:806, stabilize:24, clean_capital:24, lobby:12, sell_inputs:12
-- turn 11: clean_capital:24, stabilize:24, hoard:19, product:12, lobby:7, brand:3
-- turn 12: brand:15, diligence_leak:12, sell_inputs:12, stabilize:12, clean_capital:12, toxic_capital:12, hoard:7, lobby:7
+- turn 1: product:1165, hoard:378, patent:374, subsidized_dump:367, hire:362, toxic_capital:354
+- turn 2: product:1264, sell_inputs:378, brand:355, rollup_acquisition:354, term_sheet:263, fake_traction:247, subsidized_dump:120, accelerated_moat:19
+- turn 3: hire:656, fake_traction:474, hoard:378, brand:355, exit_prepare:327, product:265, diligence_leak:236, exit_now:143
+- turn 4: product:624, exit_now:582, sell_inputs:378, brand:355, diligence_leak:317, exit_prepare:233, hedge:121, roadshow:113
+- turn 5: exit_prepare:1004, product:591, exit_now:171, blitz_expand:169, sell_inputs:157, diligence_leak:104, subsidized_dump:77, hedge:66
+- turn 6: product:731, exit_prepare:638, exit_now:301, hedge:109, lobby:95, stabilize:94, sell_inputs:94, subsidized_dump:87
+- turn 7: product:483, exit_prepare:418, exit_now:161, hedge:157, stabilize:157, hoard:143, roadshow:124, brand:110
+- turn 8: exit_prepare:418, product:277, roadshow:233, stabilize:218, sell_inputs:203, brand:200, hedge:95, exit_now:38
+- turn 9: exit_prepare:380, stabilize:253, product:237, roadshow:216, clean_capital:165, brand:152, sell_inputs:151, hoard:66
+- turn 10: exit_now:380, stabilize:283, hire:190, expand:177, product:148, hoard:143, roadshow:129, brand:80
+- turn 11: stabilize:290, clean_capital:248, sell_inputs:203, hire:176, brand:140, expand:112, roadshow:72, hedge:57
+- turn 12: clean_capital:367, stabilize:311, sell_inputs:151, brand:138, roadshow:78, expand:75, hoard:60, accelerated_moat:57
 
 ## Opening actions
 
-- lean_operator: roadshow (393)
+- lean_operator: product (393)
 - clean_growth: product (387)
-- exit_timer: roadshow (385)
+- exit_timer: product (385)
 - hoarder_supply_shark: hoard (378)
 - patent_sleeper: patent (374)
 - price_war_griefer: subsidized_dump (367)
-- regulator_diligence_shark: product (362)
+- regulator_diligence_shark: hire (362)
 - toxic_blitz: toxic_capital (354)
 
 ## Exit window states by turn
 
-- turn 1: closed:158, opening:342
-- turn 2: open:305, opening:195
-- turn 3: frothy:412, open:88
-- turn 4: closing:12, frothy:468, open:20
-- turn 5: closed:12, frothy:475, open:13
-- turn 6: closed:12, frothy:467
-- turn 7: closed:12, frothy:460, open:7
-- turn 8: closed:12, frothy:460, open:7
-- turn 9: closed:12, closing:7, frothy:354
-- turn 10: closed:19, frothy:332
-- turn 11: closed:19
-- turn 12: closed:19
+- turn 1: closed:146, opening:354
+- turn 2: open:185, opening:315
+- turn 3: frothy:20, open:203, opening:277
+- turn 4: closed:104, closing:65, frothy:5, open:300, opening:26
+- turn 5: closed:104, closing:113, frothy:74, open:150, opening:59
+- turn 6: closed:225, closing:76, frothy:103, open:96
+- turn 7: closed:274, closing:19, frothy:131, open:68, opening:8
+- turn 8: closed:295, closing:6, frothy:151, open:48
+- turn 9: closed:295, closing:18, frothy:128, open:15, opening:6
+- turn 10: closed:295, closing:9, frothy:128, open:12, opening:18
+- turn 11: closed:295, opening:6
+- turn 12: closed:301
 
 ## Market state by turn
 
-- turn 1: sentiment 6.4, appetite 6.1, trust 5.2, scandal 0.4, rates 3.0, diligence 3.9, supply 1.1
-- turn 2: sentiment 9.3, appetite 8.4, trust 5.2, scandal 1.2, rates 3.2, diligence 3.8, supply 2.2
-- turn 3: sentiment 9.9, appetite 9.3, trust 5.5, scandal 2.0, rates 3.2, diligence 3.7, supply 3.3
-- turn 4: sentiment 10.0, appetite 9.6, trust 5.7, scandal 2.9, rates 3.2, diligence 3.7, supply 4.3
-- turn 5: sentiment 9.9, appetite 9.7, trust 5.8, scandal 3.1, rates 3.3, diligence 3.7, supply 4.2
-- turn 6: sentiment 9.9, appetite 9.7, trust 6.2, scandal 3.2, rates 3.3, diligence 3.6, supply 4.2
-- turn 7: sentiment 9.9, appetite 9.8, trust 6.5, scandal 3.2, rates 3.4, diligence 3.6, supply 4.1
-- turn 8: sentiment 9.8, appetite 9.8, trust 6.8, scandal 3.2, rates 3.4, diligence 3.5, supply 4.0
-- turn 9: sentiment 9.7, appetite 9.7, trust 6.9, scandal 3.4, rates 3.5, diligence 3.5, supply 4.9
-- turn 10: sentiment 9.6, appetite 9.5, trust 7.2, scandal 3.3, rates 3.7, diligence 3.4, supply 4.8
-- turn 11: sentiment 1.0, appetite 3.5, trust 0.0, scandal 7.5, rates 4.4, diligence 6.1, supply 6.7
-- turn 12: sentiment 0.5, appetite 3.1, trust 0.0, scandal 8.3, rates 4.5, diligence 6.4, supply 7.1
+- turn 1: sentiment 5.3, appetite 5.5, trust 5.4, scandal 0.4, rates 3.0, diligence 4.0, supply 1.2
+- turn 2: sentiment 7.3, appetite 6.5, trust 5.5, scandal 1.1, rates 3.4, diligence 4.0, supply 1.1
+- turn 3: sentiment 8.7, appetite 7.2, trust 5.4, scandal 2.7, rates 3.6, diligence 4.4, supply 2.3
+- turn 4: sentiment 9.0, appetite 6.8, trust 5.3, scandal 5.2, rates 4.1, diligence 5.0, supply 2.2
+- turn 5: sentiment 9.1, appetite 6.8, trust 5.3, scandal 5.8, rates 4.3, diligence 5.8, supply 2.0
+- turn 6: sentiment 8.9, appetite 6.5, trust 5.3, scandal 6.0, rates 4.6, diligence 6.2, supply 2.1
+- turn 7: sentiment 8.7, appetite 6.4, trust 5.2, scandal 6.1, rates 4.7, diligence 6.6, supply 2.5
+- turn 8: sentiment 8.7, appetite 6.3, trust 5.0, scandal 6.1, rates 4.9, diligence 7.0, supply 2.4
+- turn 9: sentiment 8.3, appetite 6.0, trust 4.6, scandal 6.4, rates 5.2, diligence 7.5, supply 2.7
+- turn 10: sentiment 7.9, appetite 5.8, trust 4.4, scandal 6.5, rates 5.3, diligence 7.6, supply 3.1
+- turn 11: sentiment 6.2, appetite 4.3, trust 2.1, scandal 8.4, rates 6.1, diligence 9.1, supply 3.7
+- turn 12: sentiment 5.7, appetite 3.7, trust 1.5, scandal 8.5, rates 6.6, diligence 9.3, supply 3.9
 
 ## Toxic debt and risk distributions
 
-- clean_growth: toxic debt avg 0.3, p90 0.0; risk avg 0.0, p90 0.0
-- toxic_blitz: toxic debt avg 14.8, p90 14.0; risk avg 2.6, p90 5.6
-- patent_sleeper: toxic debt avg 1.4, p90 6.0; risk avg 2.2, p90 3.0
-- hoarder_supply_shark: toxic debt avg 0.0, p90 0.0; risk avg 1.8, p90 1.8
-- regulator_diligence_shark: toxic debt avg 0.3, p90 0.0; risk avg 0.9, p90 1.2
-- lean_operator: toxic debt avg 0.0, p90 0.0; risk avg 0.0, p90 0.0
-- price_war_griefer: toxic debt avg 6.1, p90 15.4; risk avg 2.1, p90 3.7
-- exit_timer: toxic debt avg 0.0, p90 0.0; risk avg 1.0, p90 1.0
+- clean_growth: toxic debt avg 4.0, p90 13.0; risk avg 0.2, p90 0.5
+- toxic_blitz: toxic debt avg 40.7, p90 80.0; risk avg 7.0, p90 11.5
+- patent_sleeper: toxic debt avg 0.3, p90 0.0; risk avg 2.8, p90 6.0
+- hoarder_supply_shark: toxic debt avg 0.0, p90 0.0; risk avg 1.5, p90 2.2
+- regulator_diligence_shark: toxic debt avg 6.3, p90 16.2; risk avg 1.2, p90 2.5
+- lean_operator: toxic debt avg 4.2, p90 17.0; risk avg 0.3, p90 1.0
+- price_war_griefer: toxic debt avg 7.6, p90 47.0; risk avg 2.3, p90 4.0
+- exit_timer: toxic debt avg 2.9, p90 14.0; risk avg 0.2, p90 1.0
 
 ## Suspected dominant strategies
 
-- toxic_blitz: 42.9% win rate, balance smell.
-- price_war_griefer: 34.1% win rate, viable.
-- clean_growth: 29.5% win rate, viable.
+- patent_sleeper: 26.5% win rate, viable.
+- price_war_griefer: 23.7% win rate, viable.
+- clean_growth: 22.0% win rate, viable.
+- No single bot cleared the 35% smell line in this run.
 
 ## Why players lost
 
-- clean_growth: default:12, missed_window:3, outscored:258
-- toxic_blitz: default:12, outscored:20, penalties:170
-- patent_sleeper: default:12, outscored:242, penalties:82
-- hoarder_supply_shark: missed_window:7, outscored:358
-- regulator_diligence_shark: default:12, missed_window:7, outscored:326
-- lean_operator: outscored:370
-- price_war_griefer: default:127, outscored:103, penalties:12
-- exit_timer: outscored:367
+- clean_growth: missed_window:16, outscored:191, penalties:95
+- toxic_blitz: default:143, penalties:158
+- patent_sleeper: missed_window:141, outscored:88, penalties:46
+- hoarder_supply_shark: missed_window:160, outscored:161, penalties:23
+- regulator_diligence_shark: default:108, missed_window:63, outscored:68, penalties:46
+- lean_operator: missed_window:69, outscored:234, penalties:66
+- price_war_griefer: default:24, low_valuation:82, missed_window:10, outscored:121, penalties:43
+- exit_timer: missed_window:21, outscored:240, penalties:83
 
 ## Rough action ROI
 
-- accelerated_moat: avg final score after use 115.2; uses 374
-- blitz_expand: avg final score after use 15.3; uses 48
-- brand: avg final score after use 89.5; uses 519
-- clean_capital: avg final score after use 25.2; uses 202
-- diligence_leak: avg final score after use 92.3; uses 398
-- exit_now: avg final score after use 114.1; uses 2928
-- exit_prepare: avg final score after use 100.1; uses 6268
-- expand: avg final score after use 11.4; uses 24
-- fake_traction: avg final score after use 95.6; uses 752
-- hedge: avg final score after use 121.1; uses 18
-- hire: no uses
-- hoard: avg final score after use 90.7; uses 1516
-- lobby: avg final score after use 69.9; uses 241
-- patent: avg final score after use 115.2; uses 374
-- product: avg final score after use 118.8; uses 3000
-- roadshow: avg final score after use 119.5; uses 1693
-- rollup_acquisition: avg final score after use 128.5; uses 354
-- sell_inputs: avg final score after use 43.7; uses 24
-- stabilize: avg final score after use -136.8; uses 132
-- subsidized_dump: avg final score after use 26.8; uses 675
-- toxic_capital: avg final score after use 102.6; uses 390
+- accelerated_moat: avg final score after use 74.1; uses 76
+- blitz_expand: avg final score after use -174.1; uses 169
+- brand: avg final score after use 63.4; uses 1885
+- clean_capital: avg final score after use 3.0; uses 888
+- diligence_leak: avg final score after use 34.2; uses 657
+- exit_now: avg final score after use 104.6; uses 1776
+- exit_prepare: avg final score after use 89.0; uses 3478
+- expand: avg final score after use 92.4; uses 418
+- fake_traction: avg final score after use 12.3; uses 721
+- hedge: avg final score after use 16.9; uses 668
+- hire: avg final score after use 72.9; uses 1505
+- hoard: avg final score after use 60.5; uses 1250
+- lobby: avg final score after use -22.8; uses 112
+- patent: avg final score after use 92.7; uses 374
+- product: avg final score after use 77.0; uses 5802
+- roadshow: avg final score after use 29.9; uses 1028
+- rollup_acquisition: avg final score after use -32.7; uses 354
+- sell_inputs: avg final score after use 54.0; uses 1843
+- stabilize: avg final score after use -120.4; uses 1606
+- subsidized_dump: avg final score after use 11.6; uses 916
+- term_sheet: avg final score after use 89.9; uses 385
+- toxic_capital: avg final score after use -32.7; uses 354
 
 ## Dead actions underused by bots
 
-- hire: 0 uses
+- None under the 2%-of-games threshold.
 
 ## Read
 

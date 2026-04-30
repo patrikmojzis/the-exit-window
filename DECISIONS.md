@@ -1,4 +1,16 @@
-# V2 Decisions
+# V3 Decisions
+
+## V3 Correction Pass
+
+V3 keeps the dependency-free engine/API shape and focuses on playability knobs:
+
+- `term_sheet` gives timing specialists a short buyer-process lock without becoming a free valuation engine.
+- Toxic tempo can spike early through rollups/fake traction/emergency exits, but late scandal, diligence, default, and missed-window penalties bite hard.
+- Patents are no longer stackable as clean certainty: standard patent pipeline is capped, more expensive, delayed, and adds IP diligence exposure.
+- Hoarding now consumes the action instead of also selling product, so `sell_inputs` is the real conversion path.
+- Diligence targeting uses public risk/debt/share signals rather than picking random weak targets.
+- Final non-exits take a missed-window haircut, so “valuable but never sold” is not the same as exiting.
+- The balance report now flags dominant archetypes, sub-5% archetypes, frothy-window overhang, event concentration, dead/niche actions, high-score-low-win bots, and off-tempo exits.
 
 ## Scope
 
@@ -104,7 +116,7 @@ Hedges mitigate the matching event category once.
 - Public/private information exists in reports, but dumb bots inspect engine state.
 - Inventory is abstract input stock, not a typed commodity.
 - Diligence leak is immediate, not queued as a separate investigation.
-- Forced final scoring uses the same score formula as exits, with the current window state.
+- Forced final scoring uses the exit formula with the current window state, then applies a missed-exit haircut at the final bell.
 - Balance is intentionally exposed through `GameConfig`, not buried in clever code.
 - The API is in-memory only; restarting the process loses games.
 
@@ -112,7 +124,7 @@ Hedges mitigate the matching event category once.
 
 The generated report should be treated as a smoke test, not truth from a mountain. If a bot clears roughly 35% wins per appearance, it is a balance smell. That is useful: the engine is built to make those smells visible.
 
-V2 report should be read as a living smoke test. The useful outcome is not perfect balance; it is that the report now exposes:
+V3 report should be read as a living smoke test. The useful outcome is not perfect balance; it is that the report now exposes:
 
 - win rates by archetype
 - exit timing and defaults
@@ -120,7 +132,8 @@ V2 report should be read as a living smoke test. The useful outcome is not perfe
 - market state by turn
 - loss reasons
 - rough action ROI
-- dead actions
+- dead and niche actions
+- red-flag warnings
 - multi-seed snapshots
 
-Next tuning pass should keep one smell visible while making sure no archetype is a corpse.
+Next tuning pass should watch regulator/patent interaction and whether hoarder/lean need more human-grade heuristics.

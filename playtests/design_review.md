@@ -66,3 +66,9 @@ V5 changes the core live-match shape: pre-final `exit_now` banks buyer offers in
 The seed-999 200-game smoke now averages 63.80 turns, reaches turn 64 in 90.0% of games, has median first banked offer on turn 26, and has no final exits before the final phase. That is a real lifecycle.
 
 Remaining smells are blunt: stabilize is still 39.2% of actions, clean and hoarder are above the 35% smell line, and price-war/exit-timer are 0% win-rate bots. V5 is ready for a live lifecycle playtest, not a balance victory lap.
+
+## V5.1 Addendum
+
+V5.1 is the “make the 64 turns active” pass. Repeated stabilize now creates operational drift, price-war dumping builds disruption that can convert into offers, and roadshow/term-sheet timing builds process quality.
+
+Live play should now watch three things: whether players avoid stale stabilize loops, whether price-war can tell a believable disruption story before defaults claw it back, and whether banked offers create memorable “protect the deal” decisions instead of just a hidden score stash.

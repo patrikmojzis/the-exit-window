@@ -66,8 +66,8 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
     "stabilize": {
         "name": "Stabilize",
         "public": "Signals discipline and lower operating stress.",
-        "private": "Recovers cash discipline; reduces stress and a little risk.",
-        "risk": "Low tempo; rivals may grab the window first.",
+        "private": "Recovers some stress and a little risk; repeated use adds operational drift.",
+        "risk": "Repeated stabilize adds operational drift and may reduce brand/public trust.",
     },
     "hedge": {
         "name": "Hedge Macro Risk",
@@ -90,7 +90,7 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
     "roadshow": {
         "name": "Investor Roadshow",
         "public": "Pushes market sentiment and gives a better read on the exit window.",
-        "private": "Adds an exit forecast signal to your private report.",
+        "private": "Adds an exit forecast signal and improves process_quality for offer locking.",
         "risk": "Narrative spend without fundamentals can invite scrutiny.",
     },
     "term_sheet": {
@@ -108,8 +108,8 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
     "subsidized_dump": {
         "name": "Subsidized Dumping",
         "public": "Steals share and compresses rivals' margins.",
-        "private": "Pays to make low prices look like traction.",
-        "risk": "Hurts trust, margins, and regulatory posture.",
+        "private": "Creates disruption_score that can improve offers but increases risk/regulatory exposure if overused.",
+        "risk": "Hurts trust, margins, and regulatory posture; high disruption invites backlash.",
     },
     "fake_traction": {
         "name": "Fake Traction",
@@ -594,7 +594,10 @@ class ExitWindowGame:
             else 0.0
         )
         reported_weight = 1.6 + self.world.investor_appetite * 0.12
-        inventory_option_value = p.inventory * max(0.5, self.world.input_cost * 0.45)
+        inventory_option_value = min(
+            self.config.hoarder_inventory_offer_value_cap,
+            p.inventory * max(0.5, self.world.input_cost * 0.45),
+        )
         enterprise = (
             10.0
             + p.cash
@@ -605,10 +608,11 @@ class ExitWindowGame:
             + p.quality * 1.7
             + p.brand * 1.7
             + p.team * 2.0
-            + p.moat * 7.0
+            + p.moat * 10.0
             + p.influence * 0.5
-            + p.opponents_exposed * 5.0
+            + p.opponents_exposed * 8.0
             + inventory_option_value
+            + p.disruption_score * self.config.disruption_score_value
             + clean_survivor_bonus
             + bad_market_survivor_bonus
         )
@@ -630,8 +634,9 @@ class ExitWindowGame:
             + p.toxic_debt * 1.15
             + p.risk * 4.25
             + p.stress * 5.5
-            + p.default_count * 28.0
+            + p.default_count * self.config.default_score_penalty
             + p.diligence_hits * self.config.diligence_exit_penalty
+            + p.operational_drift * self.config.operational_drift_score_penalty
             + self.world.scandal_pressure * p.risk * 0.30
         )
         score = enterprise - penalties
@@ -654,6 +659,15 @@ class ExitWindowGame:
         operating_age_drag = 0.0
         if operating_age < self.config.exit_now_min_turn:
             operating_age_drag = (self.config.exit_now_min_turn - operating_age) * 0.025
+        drift_drag = min(
+            self.config.operational_drift_haircut_drag_cap,
+            p.operational_drift * self.config.operational_drift_haircut_drag,
+        )
+        disruption_bonus = min(
+            self.config.disruption_haircut_bonus_cap,
+            p.disruption_score * self.config.disruption_haircut_bonus_per_point,
+        )
+        process_quality_bonus = p.process_quality * self.config.process_quality_haircut_bonus_per_point
         diligence_drag = min(
             self.config.exit_diligence_drag_cap,
             p.diligence_hits * self.config.exit_diligence_hit_drag
@@ -669,8 +683,11 @@ class ExitWindowGame:
             + self.config.exit_haircut_fundamental_weight * fundamental_depth
             + self.config.exit_haircut_window_weight * window_patience
             + closeable_stage_bonus
+            + disruption_bonus
+            + process_quality_bonus
             - diligence_drag
-            - operating_age_drag,
+            - operating_age_drag
+            - drift_drag,
             self.config.exit_haircut_floor,
             self.config.exit_haircut_ceiling,
         )
@@ -682,6 +699,9 @@ class ExitWindowGame:
             "closeable_stage_bonus": round(closeable_stage_bonus, 4),
             "diligence_drag": round(diligence_drag, 4),
             "operating_age_drag": round(operating_age_drag, 4),
+            "operational_drift_drag": round(drift_drag, 4),
+            "disruption_bonus": round(disruption_bonus, 4),
+            "process_quality_bonus": round(process_quality_bonus, 4),
         }
         return round(haircut, 4), components
 
@@ -692,6 +712,11 @@ class ExitWindowGame:
             ratio += self.config.offer_lock_frothy_bonus
         if p.buyer_process_stage == "closeable":
             ratio += self.config.offer_lock_closeable_bonus
+        ratio += min(
+            self.config.disruption_offer_lock_bonus_cap,
+            p.disruption_score * self.config.disruption_offer_lock_bonus_per_point,
+        )
+        ratio += p.process_quality * self.config.process_quality_lock_bonus_per_point
         return round(self._clamp(ratio, 0.50, 0.98), 4)
 
     def _create_exit_offer(self, player_id: str) -> ExitOffer:
@@ -734,6 +759,9 @@ class ExitWindowGame:
         return offer
 
     def _offer_clawback(self, player_id: str, offer: ExitOffer) -> float:
+        return sum(self._offer_clawback_components(player_id, offer).values())
+
+    def _offer_clawback_components(self, player_id: str, offer: ExitOffer) -> dict[str, float]:
         p = self._player(player_id)
         risk_delta = max(0.0, p.risk - offer.risk_at_offer)
         stress_delta = max(0.0, p.stress - offer.stress_at_offer)
@@ -743,13 +771,15 @@ class ExitWindowGame:
         )
         default_delta = max(0, p.default_count - offer.default_count_at_offer)
         scandal_delta = max(0.0, self.world.scandal_pressure - offer.scandal_pressure_at_offer)
-        return (
-            risk_delta * self.config.offer_clawback_risk_delta
-            + stress_delta * self.config.offer_clawback_stress_delta
-            + debt_delta * self.config.offer_clawback_debt_delta
-            + default_delta * self.config.offer_clawback_default_delta
-            + scandal_delta * self.config.offer_clawback_scandal_delta
-        )
+        hard_default_clawback = offer.locked_score * self.config.offer_default_hard_haircut * default_delta
+        return {
+            "risk": round(risk_delta * self.config.offer_clawback_risk_delta, 4),
+            "stress": round(stress_delta * self.config.offer_clawback_stress_delta, 4),
+            "debt": round(debt_delta * self.config.offer_clawback_debt_delta, 4),
+            "default": round(default_delta * self.config.offer_clawback_default_delta, 4),
+            "scandal": round(scandal_delta * self.config.offer_clawback_scandal_delta, 4),
+            "hard_default": round(hard_default_clawback, 4),
+        }
 
     def _best_offer_value(self, player_id: str) -> float:
         p = self._player(player_id)
@@ -850,6 +880,7 @@ class ExitWindowGame:
                 p.buyer_process_expires_turn = None
                 p.prepared_exit = False
                 p.term_sheet_turns = 0
+                p.process_quality = max(0, p.process_quality - self.config.process_quality_decay_on_failed_window)
 
     def _posture_effect_metadata(self) -> dict[str, dict[str, object]]:
         return {
@@ -962,6 +993,7 @@ class ExitWindowGame:
         for p in self.players.values():
             prior_fake = p.fake_exposure
             p.fake_exposure *= self.config.fake_traction_decay
+            p.disruption_score *= self.config.disruption_decay
             self.world.scandal_pressure += max(0.0, prior_fake - p.fake_exposure) * self.config.fake_scandal_lag
             matured = 0
             next_pending: list[int] = []
@@ -996,6 +1028,8 @@ class ExitWindowGame:
                     "target_id": order.target_id,
                 }
             )
+            if order.action != "stabilize":
+                p.operational_drift = max(0.0, p.operational_drift - self.config.non_stabilize_drift_recovery)
 
             if order.action == "expand":
                 p.cash -= self.config.expand_cost
@@ -1035,7 +1069,11 @@ class ExitWindowGame:
                 p.stress = max(0.0, p.stress - stress_reduction)
                 p.risk = max(0.0, p.risk - self.config.stabilize_risk_reduction)
                 p.consecutive_stabilizes = p.consecutive_stabilizes + 1 if repeat else 1
+                p.operational_drift += self.config.stabilize_drift_gain
                 p.last_stabilize_turn = self.world.turn
+                if p.consecutive_stabilizes >= self.config.stabilize_brand_decay_threshold:
+                    p.brand = max(0, p.brand - self.config.stabilize_brand_decay_amount)
+                    self.world.public_trust = max(0.0, self.world.public_trust - self.config.stabilize_trust_penalty)
             elif order.action == "hedge":
                 p.cash -= self.config.hedge_cost
                 p.hedges.add(str(order.category))
@@ -1060,6 +1098,10 @@ class ExitWindowGame:
                 p.influence = min(7, p.influence + 1)
                 p.roadshow_count += 1
                 p.last_roadshow_turn = self.world.turn
+                p.process_quality = min(
+                    self.config.process_quality_max,
+                    p.process_quality + self.config.roadshow_process_quality_gain,
+                )
                 self.world.market_sentiment += self.config.roadshow_sentiment
                 self.world.investor_appetite += self.config.roadshow_appetite_gain
                 self.world.buyer_diligence += self.config.roadshow_buyer_diligence_gain
@@ -1076,6 +1118,10 @@ class ExitWindowGame:
                 p.cash -= self.config.term_sheet_cost
                 self._start_buyer_process(p)
                 p.influence = min(7, p.influence + 1)
+                p.process_quality = min(
+                    self.config.process_quality_max,
+                    p.process_quality + self.config.term_sheet_process_quality_gain,
+                )
                 self.world.market_sentiment += self.config.term_sheet_sentiment_gain
                 self.world.buyer_diligence += self.config.term_sheet_buyer_diligence_gain
             elif order.action == "blitz_expand":
@@ -1089,7 +1135,7 @@ class ExitWindowGame:
                 self.world.scandal_pressure += 0.2
             elif order.action == "subsidized_dump":
                 p.cash -= self.config.subsidized_dump_cost
-                p.risk += 0.15
+                p.risk += 0.05
                 effects[p.player_id].appeal_bonus += self.config.subsidized_dump_appeal_bonus
                 effects[p.player_id].margin_penalty_per_unit += self.config.subsidized_dump_margin_penalty
                 effects[p.player_id].reported_bonus += 20.0 + p.capacity * 0.75
@@ -1384,6 +1430,19 @@ class ExitWindowGame:
             p.units_history.append(real_units)
             p.reported_history.append(reported_units)
             p.profit_history.append(profit)
+            if order.action == "subsidized_dump":
+                own_share = real_units / total_units
+                rival_units = max(0, total_units - real_units)
+                disruption_gain = (
+                    self.config.subsidized_dump_disruption_base
+                    + own_share * self.config.subsidized_dump_disruption_market_share
+                    + rival_units * self.config.subsidized_dump_disruption_rival_units
+                )
+                p.disruption_score += disruption_gain
+                if p.disruption_score >= self.config.disruption_backlash_risk_threshold:
+                    p.risk += 0.5
+                    self.world.regulatory_heat += 0.5
+                    self.world.public_trust -= 0.1
 
             if p.cash < 0:
                 emergency = math.ceil(abs(p.cash) + self.config.emergency_financing_buffer)
@@ -1420,7 +1479,7 @@ class ExitWindowGame:
         hires = actions.count("hire")
         expands = actions.count("expand") + actions.count("blitz_expand")
         hoards = actions.count("hoard")
-        clean_actions = sum(actions.count(action) for action in ("product", "brand", "hire", "stabilize", "lobby"))
+        clean_actions = sum(actions.count(action) for action in ("product", "brand", "hire", "lobby"))
         dirty = sum(
             actions.count(action)
             for action in ("toxic_capital", "blitz_expand", "subsidized_dump", "fake_traction", "accelerated_moat", "hoard", "rollup_acquisition")
@@ -1719,6 +1778,16 @@ class ExitWindowGame:
                     "cash_band": self._band(p.cash, (0, 6, 14, 26), ("broke", "low", "ok", "strong", "flush")),
                     "stress_band": self._band(p.stress, (1, 3, 5), ("calm", "strained", "high", "critical")),
                     "risk_band": self._band(p.risk, (1.5, 3.5, 6.0), ("low", "medium", "high", "toxic")),
+                    "operational_drift_band": self._band(
+                        p.operational_drift,
+                        (2, 5),
+                        ("focused", "drifting", "stale"),
+                    ),
+                    "disruption_band": self._band(
+                        p.disruption_score,
+                        (0, 4, 10),
+                        ("none", "annoying", "disruptive", "market_breaker"),
+                    ),
                     "inventory_band": self._band(p.inventory, (1, 4, 8), ("empty", "light", "stocked", "heavy")),
                     "last_reported_units": round(p.last_reported_units, 2),
                     "reported_growth_signal": self._growth_signal(p.reported_history),
@@ -1772,6 +1841,7 @@ class ExitWindowGame:
                     "toxic_debt_at_offer": offer.toxic_debt_at_offer,
                     "default_count_at_offer": offer.default_count_at_offer,
                     "scandal_pressure_at_offer": offer.scandal_pressure_at_offer,
+                    "clawback_components": self._offer_clawback_components(player_id, offer),
                 }
             )
         return {
@@ -1779,8 +1849,19 @@ class ExitWindowGame:
             "offers": offers,
             "best_offer_score": self._best_offer_value(player_id),
             "offer_preview": self._exit_offer_preview(player_id),
+            "operational_drift": round(p.operational_drift, 4),
+            "disruption_score": round(p.disruption_score, 4),
+            "process_quality": p.process_quality,
             "exit_haircut": haircut,
             "exit_haircut_components": components,
+            "operational_drift_drag": components.get("operational_drift_drag", 0.0),
+            "disruption_bonus": components.get("disruption_bonus", 0.0),
+            "process_quality_bonus": components.get("process_quality_bonus", 0.0),
+            "best_offer_clawback_components": (
+                self._offer_clawback_components(player_id, max(p.offers, key=lambda offer: offer.final_value))
+                if p.offers
+                else {}
+            ),
             "raw_exit_window_score": round(self.world.exit_window_score, 2),
             "effective_exit_window_score": round(self._effective_exit_window_score(), 2),
             "market_maturity": round(self._market_maturity(), 3),

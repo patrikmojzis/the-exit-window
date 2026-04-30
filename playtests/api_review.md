@@ -77,3 +77,9 @@ V4.1 adds pacing metadata for agents: `earliest_legal_turn`, `blocked_by_timing`
 V5 adds offer-ledger API state. Legal actions now include `offer_preview`, `quarter`, and `turn_in_quarter`. Public reports expose phase/quarter fields, public offer count, offer cooldown, and best-offer band. Private reports expose exact offers, current clawback, best offer score, and progression counters.
 
 The important API semantic change: `exit_now` before `final_phase_start_turn` means “bank a buyer offer and keep playing.” In final phase it can end active turns. Agents can see this through `offer_preview.would_end_player_turns`.
+
+## V5.1 Addendum
+
+V5.1 adds agency/conversion fields without leaking exact private values publicly. Public player rows expose `operational_drift_band` and `disruption_band`; private reports expose exact `operational_drift`, `disruption_score`, `process_quality`, and the relevant haircut/clawback components.
+
+Legal action text now warns that repeated `stabilize` creates drift, `subsidized_dump` creates disruption with backlash risk, and `roadshow` improves process quality. That gives agents a better reason to choose active role actions instead of treating stabilize as a safe pass.

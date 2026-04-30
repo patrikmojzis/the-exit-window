@@ -167,6 +167,9 @@ class PlayerState:
     consecutive_stabilizes: int = 0
     last_major_action: str | None = None
     final_exited: bool = False
+    operational_drift: float = 0.0
+    disruption_score: float = 0.0
+    process_quality: int = 0
     opening_action: str | None = None
     last_real_units: int = 0
     last_reported_units: float = 0.0

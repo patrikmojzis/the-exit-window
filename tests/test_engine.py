@@ -104,7 +104,7 @@ class EngineTests(unittest.TestCase):
 
     def test_exit_prepare_and_exit_now_legality(self) -> None:
         game = ExitWindowGame(["a", "b"], seed=8)
-        game.world.exit_window_score = 6.5
+        game.world.exit_window_score = 9.0
         game.world.exit_window_trend = 1
         game.world.capital_heat = 7
         game.world.public_trust = 7
@@ -118,7 +118,8 @@ class EngineTests(unittest.TestCase):
 
     def test_term_sheet_starts_buyer_process_without_free_score_bonus(self) -> None:
         game = ExitWindowGame(["a", "b"], seed=81)
-        game.world.exit_window_score = 6.4
+        game.world.turn = game.config.term_sheet_min_turn
+        game.world.exit_window_score = 8.0
         game.world.exit_window_trend = 1
 
         self.assertIn("term_sheet", {option.action for option in game.legal_actions("a")})
@@ -174,6 +175,12 @@ class EngineTests(unittest.TestCase):
             "turns_remaining",
             "expected_haircut",
             "posture_effects",
+            "earliest_legal_turn",
+            "blocked_by_timing",
+            "raw_exit_window_score",
+            "effective_exit_window_score",
+            "market_maturity",
+            "expected_game_phase",
         ):
             self.assertIn(key, option)
 
@@ -188,6 +195,7 @@ class EngineTests(unittest.TestCase):
         game.players["a"].cash = 19.25
         game.players["a"].risk = 4.5
         game.players["a"].toxic_debt = 17
+        game.players["a"].roadshow_count = 2
 
         public_player = game.public_report()["players"]["a"]
         private_player = game.private_report("a")["player"]
@@ -198,30 +206,34 @@ class EngineTests(unittest.TestCase):
         self.assertNotIn("cash", public_player)
         self.assertNotIn("risk", public_player)
         self.assertNotIn("toxic_debt", public_player)
+        self.assertNotIn("roadshow_count", public_player)
         self.assertEqual(private_player["cash"], 19.25)
         self.assertEqual(private_player["risk"], 4.5)
         self.assertEqual(private_player["toxic_debt"], 17)
+        self.assertEqual(private_player["roadshow_count"], 2)
 
     def test_toxic_blitz_can_win_early_but_gets_hurt_by_diligence(self) -> None:
         early = ExitWindowGame(["toxic", "clean"], seed=11)
         early.play_turn([Order("toxic", "toxic_capital", "discount"), Order("clean", "product")])
         early.play_turn([Order("toxic", "rollup_acquisition", "discount"), Order("clean", "product")])
         early.play_turn([Order("toxic", "fake_traction", "discount"), Order("clean", "brand")])
-        early.world.exit_window_score = 8.0
+        early.world.exit_window_score = 9.0
         early.world.exit_window_trend = 1.0
         early.play_turn([Order("toxic", "term_sheet"), Order("clean", "brand")])
-        early.world.exit_window_score = 8.0
-        early.world.exit_window_trend = 1.0
-        early.play_turn([Order("toxic", "stabilize"), Order("clean", "product")])
-        early.world.exit_window_score = 8.0
-        early.world.exit_window_trend = 1.0
-        early.play_turn([Order("toxic", "stabilize"), Order("clean", "product")])
+        while early.players["toxic"].buyer_process_stage != "closeable":
+            early.world.exit_window_score = 9.0
+            early.world.exit_window_trend = 1.0
+            clean_legal = {option.action for option in early.legal_actions("clean")}
+            clean_action = "product" if "product" in clean_legal else "brand" if "brand" in clean_legal else "stabilize"
+            early.play_turn([Order("toxic", "stabilize"), Order("clean", clean_action)])
         self.assertEqual(early.players["toxic"].buyer_process_stage, "closeable")
-        early.world.exit_window_score = 8.0
+        early.world.exit_window_score = 9.0
         early.world.exit_window_trend = 1.0
-        early.play_turn([Order("toxic", "exit_now"), Order("clean", "product")])
+        clean_legal = {option.action for option in early.legal_actions("clean")}
+        clean_action = "product" if "product" in clean_legal else "brand" if "brand" in clean_legal else "stabilize"
+        early.play_turn([Order("toxic", "exit_now"), Order("clean", clean_action)])
 
-        self.assertGreater(early.players["toxic"].exit_score, 100)
+        self.assertGreater(early.players["toxic"].exit_score, 75)
 
         delayed = ExitWindowGame(["toxic", "clean", "reg"], seed=12)
         delayed.play_turn([Order("toxic", "toxic_capital", "discount"), Order("clean", "product"), Order("reg", "product")])
@@ -293,6 +305,12 @@ class EngineTests(unittest.TestCase):
         game = ExitWindowGame(["clawd", "coding_agent"], seed=4301337)
         game.play_turn([Order("clawd", "product", "standard"), Order("coding_agent", "product", "standard")])
         game.play_turn([Order("clawd", "expand", "standard"), Order("coding_agent", "expand", "standard")])
+        self.assertNotIn("term_sheet", {option.action for option in game.legal_actions("clawd")})
+        with self.assertRaises(ValueError):
+            game.play_turn([Order("clawd", "term_sheet", "standard"), Order("coding_agent", "term_sheet", "standard")])
+        game.play_turn([Order("clawd", "stabilize", "standard"), Order("coding_agent", "stabilize", "standard")])
+        game.world.exit_window_score = 9.0
+        game.world.exit_window_trend = 1.0
         self.assertIn("term_sheet", {option.action for option in game.legal_actions("clawd")})
         game.play_turn([Order("clawd", "term_sheet", "standard"), Order("coding_agent", "term_sheet", "standard")])
 
@@ -306,24 +324,34 @@ class EngineTests(unittest.TestCase):
         self.assertIsNone(game.players["clawd"].exit_score)
         self.assertIsNone(game.players["coding_agent"].exit_score)
 
-    def test_v4_buyer_process_reaches_closeable_after_two_full_turns(self) -> None:
+    def test_v4_buyer_process_reaches_closeable_after_longer_full_turns(self) -> None:
         game = ExitWindowGame(["a", "b"], seed=1701)
-        game.world.exit_window_score = 6.5
+        game.world.turn = game.config.term_sheet_min_turn
+        game.world.exit_window_score = 9.0
         game.world.exit_window_trend = 1.0
         game.play_turn([Order("a", "term_sheet"), Order("b", "stabilize")])
         self.assertEqual(game.players["a"].buyer_process_stage, "exclusive")
+        self.assertEqual(
+            game.players["a"].buyer_process_expires_turn,
+            game.world.turn
+            + game.config.buyer_stage_exclusive_turns
+            + game.config.buyer_stage_diligence_turns
+            + game.config.buyer_stage_closeable_turns,
+        )
 
-        game.world.exit_window_score = 6.5
-        game.world.exit_window_trend = 1.0
-        game.play_turn([Order("a", "stabilize"), Order("b", "stabilize")])
+        for _ in range(game.config.buyer_stage_exclusive_turns):
+            game.world.exit_window_score = 9.0
+            game.world.exit_window_trend = 1.0
+            game.play_turn([Order("a", "stabilize"), Order("b", "stabilize")])
         self.assertEqual(game.players["a"].buyer_process_stage, "diligence")
 
-        game.world.exit_window_score = 6.5
-        game.world.exit_window_trend = 1.0
-        game.play_turn([Order("a", "stabilize"), Order("b", "stabilize")])
+        for _ in range(game.config.buyer_stage_diligence_turns):
+            game.world.exit_window_score = 9.0
+            game.world.exit_window_trend = 1.0
+            game.play_turn([Order("a", "stabilize"), Order("b", "stabilize")])
         self.assertEqual(game.players["a"].buyer_process_stage, "closeable")
-        self.assertGreater(game.players["a"].buyer_process_turns_remaining, 0)
-        if game.exit_window_state() in {"open", "frothy"}:
+        self.assertEqual(game.players["a"].buyer_process_turns_remaining, game.config.buyer_stage_closeable_turns)
+        if game.exit_window_state() in {"open", "frothy"} and game.world.turn >= game.config.exit_now_min_turn:
             self.assertIn("exit_now", {option.action for option in game.legal_actions("a")})
 
     def test_v4_exit_haircut_rewards_depth(self) -> None:
@@ -349,7 +377,8 @@ class EngineTests(unittest.TestCase):
 
     def test_v4_dirty_diligence_leak_delays_closeable_exit(self) -> None:
         game = ExitWindowGame(["attacker", "target"], seed=1703)
-        game.world.exit_window_score = 7.0
+        game.world.turn = game.config.exit_now_min_turn
+        game.world.exit_window_score = 8.0
         game.world.exit_window_trend = 1.0
         target = game.players["target"]
         target.buyer_process_stage = "closeable"
@@ -367,7 +396,8 @@ class EngineTests(unittest.TestCase):
 
     def test_v4_clean_diligence_leak_backfires_without_delay(self) -> None:
         game = ExitWindowGame(["attacker", "target"], seed=1704)
-        game.world.exit_window_score = 7.0
+        game.world.turn = game.config.exit_now_min_turn
+        game.world.exit_window_score = 8.0
         game.world.exit_window_trend = 1.0
         target = game.players["target"]
         target.buyer_process_stage = "closeable"
@@ -385,7 +415,22 @@ class EngineTests(unittest.TestCase):
         game = ExitWindowGame(["a", "b"], seed=1705)
         actions = [option.to_dict() for option in game.action_options("a", include_unavailable=True)]
         for action in actions:
-            for key in ("action_id", "requirements", "requires", "risk_warning", "posture_effects", "stage", "turns_remaining", "expected_haircut"):
+            for key in (
+                "action_id",
+                "requirements",
+                "requires",
+                "risk_warning",
+                "posture_effects",
+                "stage",
+                "turns_remaining",
+                "expected_haircut",
+                "earliest_legal_turn",
+                "blocked_by_timing",
+                "raw_exit_window_score",
+                "effective_exit_window_score",
+                "market_maturity",
+                "expected_game_phase",
+            ):
                 self.assertIn(key, action)
         exit_now = next(action for action in actions if action["action"] == "exit_now")
         self.assertIn("closeable", exit_now["reason"])
@@ -406,10 +451,164 @@ class EngineTests(unittest.TestCase):
             self.assertNotIn(hidden, public_player)
         self.assertIn("private", default["history"][0])
 
+    def test_v4_1_term_sheet_not_legal_before_market_maturity(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=4301)
+        game.world.exit_window_score = 10.0
+        game.world.exit_window_trend = 1.0
+        option = next(action for action in game.action_options("a", include_unavailable=True) if action.action == "term_sheet")
+        self.assertFalse(option.legal)
+        self.assertTrue(option.blocked_by_timing)
+        self.assertIn("buyer market", option.reason)
+
+        for _ in range(game.config.term_sheet_min_turn):
+            game.play_turn([Order("a", "stabilize"), Order("b", "stabilize")])
+        game.world.exit_window_score = 9.0
+        game.world.exit_window_trend = 1.0
+        self.assertIn("term_sheet", {action.action for action in game.legal_actions("a")})
+
+    def test_v4_1_exit_now_not_legal_before_min_exit_turn(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=4302)
+        game.world.turn = game.config.exit_now_min_turn - 1
+        game.world.exit_window_score = 8.0
+        game.world.exit_window_trend = 1.0
+        game.players["a"].buyer_process_stage = "closeable"
+        game.players["a"].buyer_process_turns_remaining = 2
+
+        option = next(action for action in game.action_options("a", include_unavailable=True) if action.action == "exit_now")
+        self.assertFalse(option.legal)
+        self.assertIn(f"turn {game.config.exit_now_min_turn}", option.reason)
+
+        game.world.turn = game.config.exit_now_min_turn
+        self.assertIn("exit_now", {action.action for action in game.legal_actions("a")})
+
+    def test_v4_1_effective_exit_window_score_uses_maturity_drag(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=4303)
+        game.world.turn = 2
+        game.world.exit_window_score = 7.5
+        self.assertLess(game._effective_exit_window_score(), game.world.exit_window_score)
+        self.assertLess(game._market_maturity(), 1.0)
+
+        game.world.turn = game.config.exit_market_maturity_full_turn
+        self.assertAlmostEqual(game._effective_exit_window_score(), game.world.exit_window_score)
+        self.assertEqual(game._market_maturity(), 1.0)
+
+    def test_v4_1_roadshow_adds_diligence_not_big_market_pump(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=4304)
+        before_sentiment = game.world.market_sentiment
+        before_appetite = game.world.investor_appetite
+        before_diligence = game.world.buyer_diligence
+
+        game.play_turn([Order("a", "roadshow"), Order("b", "stabilize")])
+
+        self.assertEqual(game.players["a"].roadshow_count, 1)
+        self.assertLessEqual(game.world.market_sentiment - before_sentiment, game.config.roadshow_sentiment + 0.35)
+        self.assertLessEqual(game.world.investor_appetite - before_appetite, game.config.roadshow_appetite_gain + 0.35)
+        self.assertGreater(game.world.buyer_diligence, before_diligence)
+
+    def test_v4_1_live_mirror_line_still_not_short(self) -> None:
+        game = ExitWindowGame(["clawd", "coding_agent"], seed=4301337)
+        game.play_turn([Order("clawd", "product", "standard"), Order("coding_agent", "product", "standard")])
+        game.play_turn([Order("clawd", "expand", "standard"), Order("coding_agent", "expand", "standard")])
+        self.assertNotIn("term_sheet", {option.action for option in game.legal_actions("clawd")})
+        with self.assertRaises(ValueError):
+            game.play_turn([Order("clawd", "term_sheet", "standard"), Order("coding_agent", "term_sheet", "standard")])
+
+        while game.world.turn < game.config.term_sheet_min_turn:
+            game.play_turn([Order("clawd", "stabilize"), Order("coding_agent", "stabilize")])
+        game.world.exit_window_score = 9.0
+        game.world.exit_window_trend = 1.0
+        game.play_turn([Order("clawd", "term_sheet", "standard"), Order("coding_agent", "term_sheet", "standard")])
+        while game.world.turn < game.config.exit_now_min_turn:
+            legal = {option.action for option in game.legal_actions("clawd")}
+            self.assertNotIn("exit_now", legal)
+            game.world.exit_window_score = 9.0
+            game.world.exit_window_trend = 1.0
+            game.play_turn([Order("clawd", "stabilize"), Order("coding_agent", "stabilize")])
+        self.assertFalse(game.players["clawd"].exited)
+        self.assertFalse(game.players["coding_agent"].exited)
+
+    def test_v4_1_no_public_private_leakage_after_new_metadata(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=4305)
+        game.players["a"].cash = 18.5
+        game.players["a"].risk = 3.25
+        game.players["a"].stress = 2.5
+        game.players["a"].fake_exposure = 1.25
+        game.players["a"].roadshow_count = 3
+
+        public_player = game.public_report()["players"]["a"]
+        for hidden in ("cash", "risk", "stress", "fake_exposure", "roadshow_count"):
+            self.assertNotIn(hidden, public_player)
+        action = game.action_options("a", include_unavailable=True)[0].to_dict()
+        for hidden in ("cash", "risk", "stress", "fake_exposure", "roadshow_count"):
+            self.assertNotIn(hidden, action)
+
+    def test_v4_1_event_cooldown_prevents_three_identical_events_in_a_row(self) -> None:
+        game = ExitWindowGame(["a", "b"], seed=4306)
+        game.world.event_history = ["rate_shock", "rate_shock"]
+        game.world.capital_heat = 6.0
+        game.world.rate_environment = 4.0
+        game.world.regulatory_heat = 10.0
+        game.world.scandal_pressure = 8.0
+
+        game._queue_next_event()
+
+        self.assertNotEqual(game.world.queued_event, "rate_shock")
+
+    def test_v4_1_2p_match_runs_at_least_10_turns_under_reasonable_script(self) -> None:
+        game = ExitWindowGame(["quality", "scale"], seed=4302001)
+        lines = {
+            "quality": ["product", "brand", "product", "hire", "brand", "product", "stabilize"],
+            "scale": ["expand", "clean_capital", "product", "expand", "brand", "stabilize", "product"],
+        }
+        both_exited_turn = None
+        while not game.all_exited and game.world.turn < game.config.max_turns:
+            orders = []
+            for pid in ("quality", "scale"):
+                if game.players[pid].exited:
+                    continue
+                legal = {option.action for option in game.legal_actions(pid)}
+                if "exit_now" in legal and game.world.turn >= 10:
+                    action = "exit_now"
+                elif "term_sheet" in legal and game.players[pid].buyer_process_stage == "none":
+                    action = "term_sheet"
+                else:
+                    action = lines[pid][game.world.turn] if game.world.turn < len(lines[pid]) else "stabilize"
+                    if action not in legal:
+                        action = "stabilize"
+                orders.append(Order(pid, action, "standard"))
+            game.play_turn(orders)
+            if game.all_exited:
+                both_exited_turn = game.world.turn
+
+        self.assertTrue(both_exited_turn is None or both_exited_turn >= 10)
+        self.assertGreaterEqual(game.world.turn, 10)
+        self.assertTrue(all(p.exit_turn is None or p.exit_turn >= game.config.exit_now_min_turn for p in game.players.values()))
+
+    def test_v4_1_6p_bot_smoke_average_length_shape(self) -> None:
+        rosters = [
+            ["clean_growth", "toxic_blitz", "patent_sleeper", "hoarder_supply_shark", "regulator_diligence_shark", "exit_timer"],
+            ["clean_growth", "toxic_blitz", "lean_operator", "hoarder_supply_shark", "price_war_griefer", "exit_timer"],
+            ["clean_growth", "patent_sleeper", "lean_operator", "regulator_diligence_shark", "price_war_griefer", "toxic_blitz"],
+        ]
+        lengths = []
+        for offset, seed in enumerate(range(5000, 5012)):
+            result = run_game(seed, rosters[offset % len(rosters)])
+            lengths.append(result.game.world.turn)
+            self.assertTrue(all(p.exit_turn is None or p.exit_turn >= result.game.config.exit_now_min_turn for p in result.game.players.values()))
+
+        self.assertGreaterEqual(sum(lengths) / len(lengths), 12.0)
+        self.assertTrue(any(length >= 15 for length in lengths))
+
     def test_regression_clawd_vs_coding_agent_clean_speedrun_not_full_value(self) -> None:
         game = ExitWindowGame(["clawd", "coding_agent"], seed=4301337)
         game.play_turn([Order("clawd", "product", "standard"), Order("coding_agent", "product", "standard")])
         game.play_turn([Order("clawd", "expand", "standard"), Order("coding_agent", "expand", "standard")])
+        self.assertNotIn("term_sheet", {option.action for option in game.legal_actions("clawd")})
+        with self.assertRaises(ValueError):
+            game.play_turn([Order("clawd", "term_sheet", "standard"), Order("coding_agent", "term_sheet", "standard")])
+        game.play_turn([Order("clawd", "stabilize", "standard"), Order("coding_agent", "stabilize", "standard")])
+        game.world.exit_window_score = 9.0
+        game.world.exit_window_trend = 1.0
         game.play_turn([Order("clawd", "term_sheet", "standard"), Order("coding_agent", "term_sheet", "standard")])
 
         self.assertNotIn("exit_now", {option.action for option in game.legal_actions("clawd")})
@@ -423,10 +622,11 @@ class EngineTests(unittest.TestCase):
         self.assertNotEqual(game.players["clawd"].buyer_process_stage, "closeable")
 
         while game.players["clawd"].buyer_process_stage != "closeable":
-            game.world.exit_window_score = 7.0
+            game.world.exit_window_score = 9.0
             game.world.exit_window_trend = 1.0
-            game.play_turn([Order("clawd", "hoard", "standard"), Order("coding_agent", "hoard", "standard")])
-        game.world.exit_window_score = 7.0
+            game.play_turn([Order("clawd", "stabilize", "standard"), Order("coding_agent", "stabilize", "standard")])
+        self.assertGreaterEqual(game.world.turn, game.config.exit_now_min_turn)
+        game.world.exit_window_score = 9.0
         game.world.exit_window_trend = 1.0
         game.play_turn([Order("clawd", "exit_now", "standard"), Order("coding_agent", "exit_now", "standard")])
         for score in game.final_scores().values():

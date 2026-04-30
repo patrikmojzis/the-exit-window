@@ -1,22 +1,43 @@
 # V4 Decisions
 
+## V4.1 Longform Lifecycle
+
+V4.1 changes pacing, not action count. `max_turns` is now 16 and the target live-match shape is 14-16 turns. Early turns are for positioning, midgame is buyer-process and market manipulation, and late game is diligence/exit timing.
+
+Rules:
+
+- `term_sheet_min_turn = 3`
+- `exit_now_min_turn = 8`
+- `emergency_exit_min_turn = 6`
+- buyer stages are 2 turns exclusive, 2 turns diligence, 3 turns closeable
+- raw window score is preserved, but state uses `effective_exit_window_score`
+- `effective_exit_window_score = raw_exit_window_score - max(0, 8 - world.turn) * 0.15`
+- `roadshow` is more of a timing/narrative tool: it raises sentiment/appetite, adds buyer diligence, and costs real cash
+- event selection applies a repeat cooldown penalty so one event type cannot monopolize long games as easily
+
+Missed exits now hurt more. Final scoring at max turn applies `missed_exit_penalty` plus a cash discount, because hoarding cash after missing the market should not beat a closed deal.
+
+V4.1 verification: tests pass; the old `product -> expand -> term_sheet -> exit_now` line still cannot exit before turn 8; seed-999 400-game average length is 15.82 turns; median first exit turn is 14; no exits occurred before turn 8; roadshow share is 4.8%. The patch is ready for a 30-minute live match from a pacing/API standpoint.
+
+Top balance smell: dumb bots still over-reward safe clean/regulator lines. In the seed-999 400-game smoke, `clean_growth` wins 51.6% and `regulator_diligence_shark` wins 47.4%, while `hoarder_supply_shark` and `price_war_griefer` are still functionally dead. Do not call this balance-solved.
+
 ## Buyer Process
 
 V4 makes `term_sheet` a process, not a score button:
 
 `none -> exclusive -> diligence -> closeable -> expired`
 
-Stage durations are 1 turn exclusive, 1 turn diligence, and 2 turns closeable. `term_sheet` starts the process, sets `prepared_exit` for compatibility, and exposes stage/turn metadata through legal actions and reports. `exit_now` requires `buyer_process_stage == "closeable"` and an `open` or `frothy` window. Emergency exits are legal only in `frothy` and take the 0.55 emergency penalty.
+Stage durations are now 2 turns exclusive, 2 turns diligence, and 3 turns closeable. `term_sheet` starts the process, sets `prepared_exit` for compatibility, and exposes stage/turn metadata through legal actions and reports. `exit_now` requires `buyer_process_stage == "closeable"`, an `open` or `frothy` window, and the V4.1 turn gate. Emergency exits are legal only in `frothy` after turn 6 and take the 0.55 emergency penalty.
 
 ## Exit Depth Haircut
 
 The term-sheet flat valuation bonus is gone. Exit score keeps the V3 enterprise stack, then applies:
 
 ```text
-history_depth = min(1.0, len(units_history) / 6)
+history_depth = min(1.0, len(units_history) / 10)
 traction_depth = min(1.0, avg_units_last_3 / max(1.0, capacity * 0.70))
 fundamental_depth = min(1.0, (quality + brand + moat) / 7.0)
-window_patience = min(1.0, exit_window_open_turns / 3)
+window_patience = min(1.0, exit_window_open_turns / 4)
 diligence_drag = min(0.35,
   diligence_hits * 0.08
   + risk * 0.025
@@ -24,14 +45,16 @@ diligence_drag = min(0.35,
   + toxic_debt * 0.005
   + max(0, buyer_diligence - 4.0) * 0.02
 )
-exit_haircut = clamp(0.55, 1.05,
-  0.45
-  + 0.18 * history_depth
+operating_age_drag = max(0, 8 - len(units_history)) * 0.025
+exit_haircut = clamp(0.45, 1.08,
+  0.38
+  + 0.24 * history_depth
   + 0.20 * traction_depth
-  + 0.15 * fundamental_depth
-  + 0.12 * window_patience
-  + 0.10 * closeable_stage_bonus
+  + 0.18 * fundamental_depth
+  + 0.10 * window_patience
+  + 0.06 * closeable_stage_bonus
   - diligence_drag
+  - operating_age_drag
 )
 ```
 
@@ -57,9 +80,9 @@ If a leak succeeds against a target in diligence or closeable, the target is pus
 
 The live mirror line `product -> expand -> term_sheet -> exit_now` no longer produces a full-value 4-turn tie. On turn 3, `exit_now` is illegal because the buyer process is not closeable. When the line eventually reaches closeable, the exit haircut prevents a free full-value close before the game has enough operating depth.
 
-## V4 Verdict
+## V4.1 Verdict
 
-Rubric status: tests pass; the live mirror regression is fixed; legal-action metadata exposes stage, turns remaining, expected haircut, requires, risk warnings, and posture effects; compact history includes orders without private leaks; deterministic runs remain stable. The 400-game seed-999 smoke has no bot above 35%, with regulator/hoarder/timer clustered near the top. Remaining smells: price-war is still underpowered in dumb-bot play, and rate shocks are barely over the event-mix warning line. This patch is ready for another small live match, not a balance victory lap.
+Rubric status: tests pass; the live mirror regression is fixed; legal-action metadata exposes stage, turns remaining, expected haircut, turn gates, maturity scores, requires, risk warnings, and posture effects; compact history includes orders without private leaks; deterministic runs remain stable. Pacing passes. Balance does not: clean/regulator still dominate dumb-bot smoke, and hoarder/price-war need a V4.2 conversion pass.
 
 ## V3 Correction Pass
 

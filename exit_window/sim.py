@@ -59,13 +59,26 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
     loss_reasons: Counter[tuple[str, str]] = Counter()
     action_score: dict[str, list[float]] = defaultdict(list)
     game_lengths: list[int] = []
+    first_exit_turns: list[int] = []
+    final_exit_turns: list[int] = []
+    term_sheet_first_turns: Counter[int] = Counter()
+    exit_now_first_turns: Counter[int] = Counter()
+    exits_before_turn_8 = 0
+    games_ending_before_12 = 0
 
     for game_index in range(games):
         roster_bots = random.Random(seed + game_index).sample(bot_names, 6)
         result = run_game(seed + game_index, roster_bots, config=config)
         game = result.game
         game_lengths.append(game.world.turn)
+        if game.world.turn < 12:
+            games_ending_before_12 += 1
         wins[result.winner_bot] += 1
+        game_exit_turns = [p.exit_turn for p in game.players.values() if p.exit_turn is not None]
+        if game_exit_turns:
+            first_exit_turns.append(min(game_exit_turns))
+            final_exit_turns.append(max(game_exit_turns))
+            exits_before_turn_8 += sum(1 for turn in game_exit_turns if turn < game.config.exit_now_min_turn)
 
         pid_to_bot = result.roster
         for pid, bot in pid_to_bot.items():
@@ -87,6 +100,10 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
             action_counts[(pid_to_bot[entry["player_id"]], entry["action"])] += 1
             action_by_turn[(entry["turn"], pid_to_bot[entry["player_id"]], entry["action"])] += 1
             action_score[entry["action"]].append(result.scores[entry["player_id"]])
+        for action_name, counter in (("term_sheet", term_sheet_first_turns), ("exit_now", exit_now_first_turns)):
+            turns = [entry["turn"] for entry in game.action_log if entry["action"] == action_name]
+            if turns:
+                counter[min(turns)] += 1
         event_counts.update(game.world.event_history)
         for turn, state, _score in game.window_state_history:
             window_states_by_turn[turn][state] += 1
@@ -115,19 +132,34 @@ def simulate(games: int = 500, seed: int = 42, config: GameConfig | None = None)
         "loss_reasons": loss_reasons,
         "action_score": action_score,
         "game_lengths": game_lengths,
+        "first_exit_turns": first_exit_turns,
+        "final_exit_turns": final_exit_turns,
+        "term_sheet_first_turns": term_sheet_first_turns,
+        "exit_now_first_turns": exit_now_first_turns,
+        "exits_before_turn_8": exits_before_turn_8,
+        "games_ending_before_12": games_ending_before_12,
     }
 
 
 def render_balance_report(data: dict[str, Any]) -> str:
     games = data["games"]
     bot_names = data["bot_names"]
+    action_total = sum(data["action_counts"].values())
+    roadshow_total = sum(count for (_bot, action), count in data["action_counts"].items() if action == "roadshow")
     lines = [
-        "# The Exit Window V4 Balance Report",
+        "# The Exit Window V4.1 Longform Balance Report",
         "",
         f"Games: {games}",
         f"Seed: {data['seed']}",
         "Players per game: 6, sampled from 8 bot archetypes by deterministic seed.",
         f"Average game length: {_mean(data['game_lengths']):.2f} turns.",
+        f"Median game length: {_median(data['game_lengths']):.2f} turns.",
+        f"Average first exit turn: {_mean(data['first_exit_turns']):.2f}.",
+        f"Median first exit turn: {_median(data['first_exit_turns']):.2f}.",
+        f"Average final exit turn: {_mean(data['final_exit_turns']):.2f}.",
+        f"Roadshow share of actions: {roadshow_total / max(1, action_total):.1%}.",
+        f"Exits before turn 8: {data['exits_before_turn_8']}.",
+        f"Games ending before turn 12: {data['games_ending_before_12']}.",
         "",
         "## V3 baseline for comparison",
         "",
@@ -163,8 +195,15 @@ def render_balance_report(data: dict[str, Any]) -> str:
         lines.append("- None tripped in this smoke run. Suspiciously wholesome, but acceptable.")
 
     lines += ["", "## Event frequencies", ""]
+    event_total = sum(data["event_counts"].values())
     for event, count in data["event_counts"].most_common():
-        lines.append(f"- {event}: {count}")
+        lines.append(f"- {event}: {count} ({count / max(1, event_total):.1%})")
+
+    lines += ["", "## First timing distributions", ""]
+    term_bits = ", ".join(f"turn {turn}:{count}" for turn, count in sorted(data["term_sheet_first_turns"].items()))
+    exit_bits = ", ".join(f"turn {turn}:{count}" for turn, count in sorted(data["exit_now_first_turns"].items()))
+    lines.append(f"- first term_sheet by game: {term_bits or 'none'}")
+    lines.append(f"- first exit_now by game: {exit_bits or 'none'}")
 
     lines += ["", "## Action frequencies", ""]
     for bot in bot_names:
@@ -277,7 +316,21 @@ def regression_snapshots(seeds: list[int], games: int = 120) -> str:
 def _red_flags(data: dict[str, Any]) -> list[str]:
     games = data["games"]
     bot_names = data["bot_names"]
+    config = GameConfig()
     flags: list[str] = []
+    avg_length = _mean(data["game_lengths"])
+    if avg_length == avg_length and not config.target_average_game_length_min <= avg_length <= config.target_average_game_length_max:
+        flags.append(
+            f"average game length is {avg_length:.2f}, outside target "
+            f"{config.target_average_game_length_min:.1f}-{config.target_average_game_length_max:.1f}."
+        )
+    median_first_exit = _median(data["first_exit_turns"])
+    if median_first_exit == median_first_exit and median_first_exit < 9:
+        flags.append(f"median first exit turn is too early at {median_first_exit:.2f}.")
+    if data["exits_before_turn_8"]:
+        flags.append(f"{data['exits_before_turn_8']} exits occurred before turn 8.")
+    if data["games_ending_before_12"]:
+        flags.append(f"{data['games_ending_before_12']} games ended before turn 12.")
     win_rates = {
         bot: data["wins"][bot] / max(1, data["appearances"][bot])
         for bot in bot_names
@@ -292,8 +345,12 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
     if event_total:
         event, count = data["event_counts"].most_common(1)[0]
         share = count / event_total
-        if share > 0.50:
+        if share > config.max_single_event_share_warning:
             flags.append(f"{event} dominates event mix at {share:.1%}.")
+    action_total = sum(data["action_counts"].values())
+    roadshow_total = sum(count for (_bot, action), count in data["action_counts"].items() if action == "roadshow")
+    if action_total and roadshow_total / action_total > 0.18:
+        flags.append(f"roadshow is {roadshow_total / action_total:.1%} of all actions.")
 
     state_counts: Counter[str] = Counter()
     for counts in data["window_states_by_turn"].values():
@@ -310,6 +367,9 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
     for action in VALID_ACTIONS:
         if action_totals[action] == 0:
             flags.append(f"{action} used 0 times by bots.")
+    for action in ("clean_capital", "blitz_expand"):
+        if action_totals[action] == 0:
+            flags.append(f"{action} is zero-use in this smoke.")
     for action in ("hedge", "sell_inputs", "hire"):
         if 0 < action_totals[action] < games * 0.04:
             flags.append(f"{action} remains niche at {action_totals[action]} uses.")
@@ -321,14 +381,14 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
             flags.append(f"{bot} has high avg score ({avg_scores[bot]:.1f}) but low win rate ({win_rates[bot]:.1%}).")
 
     expected_exit = {
-        "clean_growth": (6.5, 10.5),
-        "toxic_blitz": (3.0, 5.5),
-        "patent_sleeper": (6.5, 10.5),
-        "hoarder_supply_shark": (6.5, 10.8),
-        "regulator_diligence_shark": (5.0, 10.0),
-        "lean_operator": (3.0, 7.5),
-        "price_war_griefer": (3.5, 7.5),
-        "exit_timer": (2.5, 5.5),
+        "clean_growth": (12.0, 16.0),
+        "toxic_blitz": (10.0, 16.0),
+        "patent_sleeper": (12.0, 16.0),
+        "hoarder_supply_shark": (12.0, 16.0),
+        "regulator_diligence_shark": (12.0, 16.0),
+        "lean_operator": (12.0, 16.0),
+        "price_war_griefer": (12.0, 16.0),
+        "exit_timer": (12.0, 16.0),
     }
     for bot, (low, high) in expected_exit.items():
         avg_exit = _mean(data["exit_turns"][bot])
@@ -339,6 +399,10 @@ def _red_flags(data: dict[str, Any]) -> list[str]:
 
 def _mean(values: list[float | int]) -> float:
     return float(statistics.mean(values)) if values else float("nan")
+
+
+def _median(values: list[float | int]) -> float:
+    return float(statistics.median(values)) if values else float("nan")
 
 
 def _percentile(values: list[float | int], percentile: int) -> float:

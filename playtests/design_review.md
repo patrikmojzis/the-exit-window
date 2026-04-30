@@ -58,3 +58,11 @@ The live 2-player mirror failure was `product -> expand -> term_sheet -> exit_no
 V4 fixed the speedrun, but live pacing still felt like a sprint. V4.1 targets a 14-16 turn lifecycle: term sheets are gated until turn 3, full closes until turn 8, buyer stages last 2/2/3 turns, and early market hype is discounted by maturity drag.
 
 The seed-999 400-game smoke now averages 15.82 turns with median first exit on turn 14 and no exits before turn 8. That is good for a 30-minute live match. The balance smell is not gone: clean/regulator dumb bots still dominate, while hoarder and price-war need a focused V4.2 conversion patch.
+
+## V5 Addendum
+
+V5 changes the core live-match shape: pre-final `exit_now` banks buyer offers instead of ending play, and final-phase exits are the only true exits. This supports a 64-turn match because early wins become liabilities to protect, not a reason to stop playing.
+
+The seed-999 200-game smoke now averages 63.80 turns, reaches turn 64 in 90.0% of games, has median first banked offer on turn 26, and has no final exits before the final phase. That is a real lifecycle.
+
+Remaining smells are blunt: stabilize is still 39.2% of actions, clean and hoarder are above the 35% smell line, and price-war/exit-timer are 0% win-rate bots. V5 is ready for a live lifecycle playtest, not a balance victory lap.

@@ -69,3 +69,9 @@ V4 should reduce agent confusion around exit timing. Agents can now see buyer-pr
 ## V4.1 Addendum
 
 Agents now get explicit lifecycle signals: build phase, buyer-process phase, exit-window phase, earliest legal turns, timing blocks, and raw versus effective market scores. That should make longform play more legible. Watch for one new confusion point in live play: agents may over-roadshow or over-stabilize if they do not understand that waiting still risks missed-window penalties.
+
+## V5 Addendum
+
+Agents should now treat exits as a portfolio problem: bank offers, protect them from clawbacks, and decide whether a final-phase close beats the ledger. The useful fields are `offer_preview`, private exact `offers`, `current_clawback`, `phase_name`, `quarter`, and public `best_offer_band`.
+
+Potential confusion: `exit_now` no longer always means “I am done.” Agents must read `offer_preview.would_end_player_turns`.

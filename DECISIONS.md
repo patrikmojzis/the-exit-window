@@ -1,4 +1,45 @@
-# V4 Decisions
+# V5 Decisions
+
+## V5 64-Turn Offer Ledger
+
+V4.1 gates prevented the 4-turn speedrun, but still made the game feel like a delayed sprint. V5 changes the lifecycle: 64 turns, 8 quarters, and `exit_now` before the final phase banks an offer instead of eliminating the player. Final-phase `exit_now` can still end active play.
+
+Offer lock:
+
+```text
+lock_ratio = clamp(0.50, 0.98,
+  0.68
+  + 0.22 * market_maturity
+  + 0.05 if frothy
+  + 0.05 if buyer_process_stage == closeable
+)
+locked_score = current_score * lock_ratio
+```
+
+Offer clawback:
+
+```text
+clawback =
+  max(0, risk_delta) * 12.0
+  + max(0, stress_delta) * 5.0
+  + max(0, debt_delta) * 1.1
+  + max(0, default_delta) * 45.0
+  + max(0, scandal_delta) * 10.0
+```
+
+Progression is longform now. Product, brand, and team gain direct early levels, then require progress points. Patents can stack up to the moat cap and mature after 8 turns. Quarterly reviews add pressure for low cash, stale brand, idle capacity, and high risk. Stabilize has repeat fatigue, so it remains a survival tool but is a bad default plan.
+
+Market cycle:
+
+- seed/positioning: build and read the market
+- growth/bubble: first real buyer-offer cycle
+- scrutiny: diligence and clawbacks bite
+- consolidation/late window: second buyer-process setup
+- final exit: final closes can end play
+
+V5 verification on the 200-game seed-999 smoke: average game length 63.80; 90.0% of games reach turn 64; median first banked offer turn 26; median first final exit turn 59; no final exits before final phase; top bot win rates are clean_growth 41.5% and hoarder_supply_shark 39.1%. The old speedrun remains blocked as a game-ending line because pre-final `exit_now` only banks offers.
+
+Top remaining balance smell: stabilize is still 39.2% of actions, price_war_griefer and exit_timer are 0% win-rate bots in this smoke, and clean/hoarder are above the 35% smell line. V5 is ready for a 60+ turn live match as a lifecycle/API test, not as solved balance.
 
 ## V4.1 Longform Lifecycle
 

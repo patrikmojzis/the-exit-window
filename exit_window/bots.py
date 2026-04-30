@@ -17,10 +17,20 @@ def choose_valid(
     fallback_posture: str = "standard",
 ) -> Order:
     legal = game.legal_actions(player_id)
+    p = game.players[player_id]
     for order in preferences:
+        if order.action == "clean_capital" and p.clean_debt + p.toxic_debt > 24:
+            continue
         if _matches(order, legal):
             return order
-    for action in ("stabilize", "brand", "product", "expand", "clean_capital"):
+    fallback_actions = (
+        ("clean_capital", "product", "brand", "expand", "hire", "stabilize")
+        if p.cash < 6 and p.clean_debt + p.toxic_debt <= 24
+        else ("product", "brand", "expand", "hire", "clean_capital", "stabilize")
+    )
+    for action in fallback_actions:
+        if action == "clean_capital" and p.clean_debt + p.toxic_debt > 24:
+            continue
         order = Order(player_id, action, fallback_posture)
         if _matches(order, legal):
             return order
@@ -94,33 +104,60 @@ def _exit_preferences(
     p = game.players[player_id]
     score = game.score_player(player_id)
     risky = p.risk >= 4 or p.stress >= 3 or p.toxic_debt >= 20
-    late = game.world.turn >= game.config.max_turns - 3
-    wants_out = eager or late or risky or score >= score_threshold
+    late = game.world.turn >= game.config.final_phase_start_turn
+    wants_process = eager or late or risky or score >= score_threshold or game.world.turn >= game.config.offer_min_turn - 3
     state = game.exit_window_state()
     haircut = game._exit_haircut(player_id)[0]
     prefs: list[Order] = []
-    if wants_out and p.buyer_process_stage == "none" and game.world.turn >= game.config.term_sheet_min_turn:
+    if (
+        wants_process
+        and p.buyer_process_stage == "none"
+        and p.offer_cooldown_turns == 0
+        and game.world.turn >= game.config.term_sheet_min_turn
+        and state in {"opening", "open", "frothy"}
+    ):
         prefs.append(Order(player_id, "term_sheet", "standard"))
         if (
             state in {"closing", "opening"}
             and p.last_roadshow_turn != game.world.turn - 1
-            and game.world.turn <= game.config.exit_now_min_turn + 2
+            and game.world.turn <= game.config.offer_min_turn + 8
+            and p.roadshow_count < 5
         ):
             prefs.append(Order(player_id, "roadshow", "standard"))
-    if (
-        p.buyer_process_stage == "closeable"
-        and state in {"open", "frothy"}
-        and game.world.turn >= game.config.exit_now_min_turn
-        and (
-            haircut >= haircut_threshold or risky or late
-        )
+    elif (
+        wants_process
+        and p.buyer_process_stage == "none"
+        and p.offer_cooldown_turns == 0
+        and game.world.turn >= game.config.term_sheet_min_turn - 2
+        and state in {"closed", "closing"}
+        and p.last_roadshow_turn != game.world.turn - 1
+        and p.roadshow_count < 5
     ):
-        prefs.append(Order(player_id, "exit_now"))
+        prefs.append(Order(player_id, "roadshow", "standard"))
+    if p.buyer_process_stage == "closeable":
+        preview = game._exit_offer_preview(player_id)
+        lock_ratio = float(preview["estimated_lock_ratio"])
+        projected_offer = score * lock_ratio
+        best_offer = p.best_offer_score or 0.0
+        improves = best_offer <= 0 or projected_offer >= best_offer * 1.15
+        if (
+            game.world.turn < game.config.final_phase_start_turn
+            and state in {"open", "frothy"}
+            and game.world.turn >= game.config.offer_min_turn
+            and (improves or risky or haircut >= haircut_threshold)
+        ):
+            prefs.append(Order(player_id, "exit_now"))
+        elif (
+            game.world.turn >= game.config.final_phase_start_turn
+            and state in {"opening", "open", "frothy"}
+            and (projected_offer >= best_offer * 0.85 or risky or late or haircut >= haircut_threshold)
+        ):
+            prefs.append(Order(player_id, "exit_now"))
     elif state == "frothy" and risky and game.world.turn >= game.config.emergency_exit_min_turn:
         prefs.append(Order(player_id, "exit_now"))
     if p.buyer_process_stage in {"exclusive", "diligence"}:
         return prefs
-    if not wants_out and p.buyer_process_stage == "none" and game.world.turn >= game.config.term_sheet_min_turn + 2:
+    if not wants_process and p.buyer_process_stage == "none" and game.world.turn >= game.config.term_sheet_min_turn + 2:
         prefs.append(Order(player_id, "exit_prepare"))
     return prefs
 
@@ -137,27 +174,27 @@ def clean_growth(game: ExitWindowGame, player_id: str) -> Order:
     )
     if p.buyer_process_stage in {"exclusive", "diligence"}:
         prefs += [
-            Order(player_id, "stabilize", "standard") if p.stress > 1 else Order(player_id, "brand", posture),
-            Order(player_id, "hire", posture) if p.team < 3 and p.cash >= 9 else Order(player_id, "stabilize", "standard"),
-            Order(player_id, "stabilize", "standard") if p.stress > 1 else Order(player_id, "product", posture),
-            Order(player_id, "clean_capital") if p.cash < 6 else Order(player_id, "brand", posture),
+            Order(player_id, "stabilize", "standard") if p.stress > 3 else Order(player_id, "brand", posture),
+            Order(player_id, "hire", posture) if p.team < 4 and p.cash >= 9 else Order(player_id, "product", posture),
+            Order(player_id, "brand", posture) if p.brand < 9 else Order(player_id, "product", posture),
+            Order(player_id, "clean_capital") if p.cash < 6 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "hire", posture),
         ]
         return choose_valid(game, player_id, prefs)
     prefs += [
         Order(player_id, "hire", posture)
-        if p.team < 3 and p.cash >= 9 and p.quality >= 2
+        if p.team < 4 and p.cash >= 9 and p.quality >= 2
         else Order(player_id, "product", posture)
-        if p.quality < 2
+        if p.quality < 8
         else Order(player_id, "brand", posture)
-        if p.brand < 2
+        if p.brand < 8
         else Order(player_id, "expand", "standard")
-        if p.capacity < 6 and game.world.turn <= 2
+        if p.capacity < 10 and p.last_real_units >= p.capacity * 0.75
         else Order(player_id, "roadshow", "standard")
         if game.world.turn >= game.config.term_sheet_min_turn and game.exit_window_state() == "opening"
-        else Order(player_id, "stabilize", "standard"),
-        Order(player_id, "product", posture) if p.quality < 2 else Order(player_id, "brand", posture),
-        Order(player_id, "stabilize", "standard"),
-        Order(player_id, "clean_capital") if p.cash < 6 else Order(player_id, "hire", posture),
+        else Order(player_id, "brand", posture),
+        Order(player_id, "product", posture) if p.quality < 9 else Order(player_id, "brand", posture),
+        Order(player_id, "hire", posture) if p.team < 4 and p.cash >= 9 else Order(player_id, "product", posture),
+        Order(player_id, "clean_capital") if p.cash < 6 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "brand", posture),
     ]
     return choose_valid(game, player_id, prefs)
 
@@ -199,7 +236,7 @@ def toxic_blitz(game: ExitWindowGame, player_id: str) -> Order:
         prefs.append(Order(player_id, "blitz_expand", "discount"))
     if 2 <= game.world.turn <= 5 and state in {"opening", "open"} and p.fake_exposure < 1.2 and p.risk < 5:
         prefs.append(Order(player_id, "fake_traction", "discount"))
-    if game.world.turn == 2 and p.capacity < 7 and p.toxic_debt <= 8 and p.risk < 4:
+    if 2 <= game.world.turn <= 10 and p.capacity < 12 and p.toxic_debt <= 16 and p.risk < 6 and p.cash >= game.config.rollup_cost:
         prefs.append(Order(player_id, "rollup_acquisition", "discount"))
     prefs += [
         Order(player_id, "brand", "discount") if p.brand < 3 else Order(player_id, "product", "discount"),
@@ -228,16 +265,20 @@ def patent_sleeper(game: ExitWindowGame, player_id: str) -> Order:
         prefs += [
             Order(player_id, "brand", posture) if p.brand < 5 else Order(player_id, "product", posture),
             Order(player_id, "stabilize", "standard") if p.stress > 1 else Order(player_id, "hire", posture),
-            Order(player_id, "clean_capital") if p.cash < 6 else Order(player_id, "brand", posture),
+            Order(player_id, "clean_capital") if p.cash < 6 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "brand", posture),
         ]
         return choose_valid(game, player_id, prefs)
     prefs += [
-        Order(player_id, "accelerated_moat", "standard") if game.world.turn == 1 and p.moat + len(p.pending_moats) < 2 else Order(player_id, "patent", "standard") if game.world.turn <= 3 and p.moat + len(p.pending_moats) < 2 else Order(player_id, "product", posture),
+        Order(player_id, "patent", "standard")
+        if game.world.turn <= 24 and p.moat + len(p.pending_moats) < 3 and p.cash >= game.config.patent_cost
+        else Order(player_id, "accelerated_moat", "standard")
+        if game.world.turn <= 10 and p.moat + len(p.pending_moats) < 2 and p.cash >= game.config.accelerated_moat_cost
+        else Order(player_id, "product", posture),
         Order(player_id, "hire", posture) if p.moat >= 1 and p.team < 4 and p.cash >= 8 else Order(player_id, "brand", posture),
-        Order(player_id, "accelerated_moat", "standard") if p.cash >= 10 and p.stress <= 1.5 and p.moat + len(p.pending_moats) < 2 else Order(player_id, "brand", posture),
+        Order(player_id, "patent", "standard") if p.cash >= game.config.patent_cost and p.moat + len(p.pending_moats) < 4 else Order(player_id, "brand", posture),
         Order(player_id, "product", posture),
         Order(player_id, "brand", posture),
-        Order(player_id, "clean_capital") if p.cash < 7 else Order(player_id, "hire", posture),
+        Order(player_id, "clean_capital") if p.cash < 7 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "hire", posture),
     ]
     return choose_valid(game, player_id, prefs)
 
@@ -256,10 +297,10 @@ def hoarder_supply_shark(game: ExitWindowGame, player_id: str) -> Order:
     prefs += [
         Order(player_id, "sell_inputs", "discount") if game.world.supply_pressure >= 1.5 or game.world.input_cost >= 1.8 or p.inventory >= 4 else Order(player_id, "hoard", "discount"),
         Order(player_id, "hoard", "discount") if p.inventory < 5 and p.cash >= 10 and game.world.regulatory_heat < 5.5 else Order(player_id, "sell_inputs", "discount"),
-        Order(player_id, "clean_capital", "discount") if p.cash < 7 else Order(player_id, "brand", "standard"),
+        Order(player_id, "clean_capital", "discount") if p.cash < 7 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "brand", "standard"),
         Order(player_id, "expand", "discount"),
         Order(player_id, "brand", "standard"),
-        Order(player_id, "clean_capital") if p.cash < 6 else Order(player_id, "product", "standard"),
+        Order(player_id, "clean_capital") if p.cash < 6 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "product", "standard"),
     ]
     return choose_valid(game, player_id, prefs, fallback_posture="discount")
 
@@ -270,6 +311,9 @@ def regulator_diligence_shark(game: ExitWindowGame, player_id: str) -> Order:
     if target:
         t = game.players[target]
         target_dirt = t.risk + t.stress * 0.6 + t.toxic_debt / 8.0 + t.fake_exposure * 2.0
+        target_in_process = t.buyer_process_stage in {"exclusive", "diligence", "closeable"} or bool(t.offers)
+    else:
+        target_in_process = False
     prefs = _exit_preferences(
         game,
         player_id,
@@ -278,16 +322,23 @@ def regulator_diligence_shark(game: ExitWindowGame, player_id: str) -> Order:
         haircut_threshold=0.88,
     )
     if game.players[player_id].buyer_process_stage in {"exclusive", "diligence"}:
-        if target and target_dirt >= 8.5 and game.players[target].diligence_hits < 2:
+        if target and target_in_process and target_dirt >= 8.5 and game.players[target].diligence_hits < 2:
             prefs.append(Order(player_id, "diligence_leak", "standard", target_id=target))
         prefs += [
             Order(player_id, "stabilize", "standard") if game.players[player_id].stress >= 2 else Order(player_id, "lobby", "standard"),
             Order(player_id, "brand", "standard"),
             Order(player_id, "brand", "standard"),
-            Order(player_id, "clean_capital") if game.players[player_id].cash < 6 else Order(player_id, "lobby", "standard"),
+            Order(player_id, "clean_capital")
+            if game.players[player_id].cash < 6 and game.players[player_id].clean_debt + game.players[player_id].toxic_debt <= 16
+            else Order(player_id, "lobby", "standard"),
         ]
         return choose_valid(game, player_id, prefs)
-    if target and target_dirt >= 8.0 and game.players[target].diligence_hits < 3:
+    if (
+        target
+        and (target_in_process or game.world.turn >= game.config.offer_min_turn + 8)
+        and target_dirt >= 8.0
+        and game.players[target].diligence_hits < 3
+    ):
         prefs.append(Order(player_id, "diligence_leak", "standard", target_id=target))
     if game.world.regulatory_heat >= 4:
         prefs.append(Order(player_id, "lobby", "standard"))
@@ -326,21 +377,21 @@ def lean_operator(game: ExitWindowGame, player_id: str) -> Order:
         prefs += [
             Order(player_id, "hedge", "standard", category=category)
             if warning and category not in p.hedges
-            else Order(player_id, "stabilize", "standard"),
-            Order(player_id, "product", "standard") if p.quality < 4 else Order(player_id, "brand", "standard"),
-            Order(player_id, "clean_capital") if p.cash < 6 else Order(player_id, "brand", "standard"),
+            else Order(player_id, "product", "standard") if p.quality < 7 else Order(player_id, "brand", "standard"),
+            Order(player_id, "product", "standard") if p.quality < 8 else Order(player_id, "brand", "standard"),
+            Order(player_id, "clean_capital") if p.cash < 6 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "brand", "standard"),
         ]
         return choose_valid(game, player_id, prefs)
-    if p.quality < 3:
+    if p.quality < 7:
         prefs.append(Order(player_id, "product", "standard"))
     if warning and warning not in {"demand_boom", "demand_backlash"} and category not in p.hedges and game.world.turn <= 6:
         prefs.append(Order(player_id, "hedge", "standard", category=category))
     prefs += [
         Order(player_id, "hire", "standard") if p.team < 3 and p.cash >= 9 and game.world.turn <= 4 else Order(player_id, "product", "standard"),
-        Order(player_id, "clean_capital") if p.cash < 6 else Order(player_id, "stabilize", "standard"),
-        Order(player_id, "stabilize", "standard") if p.stress > 1.5 or p.risk > 2 else Order(player_id, "product", "standard"),
+        Order(player_id, "clean_capital") if p.cash < 6 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "brand", "standard"),
+        Order(player_id, "stabilize", "standard") if p.stress > 4 or p.risk > 4 else Order(player_id, "product", "standard"),
         Order(player_id, "roadshow", "standard") if game.exit_window_state() == "opening" and p.buyer_process_stage == "none" else Order(player_id, "brand", "standard"),
-        Order(player_id, "brand", "standard") if p.brand < 3 else Order(player_id, "expand", "standard"),
+        Order(player_id, "brand", "standard") if p.brand < 7 else Order(player_id, "expand", "standard"),
         Order(player_id, "brand", "standard"),
         Order(player_id, "expand", "standard"),
         Order(player_id, "stabilize", "standard") if p.cash < 6 else Order(player_id, "hire", "standard"),
@@ -363,23 +414,25 @@ def price_war_griefer(game: ExitWindowGame, player_id: str) -> Order:
             Order(player_id, "stabilize", "dump") if p.stress >= 2 or p.risk >= 4 else Order(player_id, "brand", "dump"),
             Order(player_id, "stabilize", "dump"),
             Order(player_id, "product", "standard"),
-            Order(player_id, "clean_capital") if p.cash < 6 else Order(player_id, "brand", "dump"),
+            Order(player_id, "clean_capital") if p.cash < 6 and p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "brand", "dump"),
         ]
         return choose_valid(game, player_id, prefs, fallback_posture="dump")
     if p.stress >= 3:
         prefs.append(Order(player_id, "stabilize", "dump"))
+    if p.cash < 6 and p.toxic_debt < 16 and game.world.turn <= 24:
+        prefs.append(Order(player_id, "toxic_capital", "dump"))
     prefs += [
         Order(player_id, "subsidized_dump", "dump")
-        if game.world.turn <= 4 and p.cash >= 3
+        if game.world.turn <= 16 and p.cash >= 3 and p.stress < 4
         else Order(player_id, "product", "standard")
-        if p.quality < 2 and p.cash >= 5
+        if p.quality < 5 and p.cash >= 5
         else Order(player_id, "roadshow", "dump")
         if game.exit_window_state() in {"closed", "closing", "opening"} and p.cash >= 3
         else Order(player_id, "stabilize", "dump")
         if p.cash < 5
         else Order(player_id, "brand", "dump"),
-        Order(player_id, "product", "standard") if p.quality < 3 else Order(player_id, "brand", "dump"),
-        Order(player_id, "expand", "dump") if p.capacity < 8 and p.cash >= 7 else Order(player_id, "stabilize", "dump"),
+        Order(player_id, "product", "standard") if p.quality < 5 else Order(player_id, "brand", "dump"),
+        Order(player_id, "expand", "dump") if p.capacity < 10 and p.cash >= 7 else Order(player_id, "brand", "dump"),
         Order(player_id, "expand", "dump"),
         Order(player_id, "brand", "dump") if game.exit_window_state() in {"opening", "open"} else Order(player_id, "stabilize", "dump"),
     ]
@@ -391,10 +444,12 @@ def exit_timer(game: ExitWindowGame, player_id: str) -> Order:
     state = game.exit_window_state()
     haircut = game._exit_haircut(player_id)[0]
     damaging_warning = game.world.queued_event in {"rate_shock", "regulatory_enforcement", "demand_backlash"}
-    ready_to_exit = p.buyer_process_stage == "closeable" and state in {"open", "frothy"} and (
-        (haircut >= 0.86 and game.world.turn >= game.config.exit_now_min_turn)
-        or damaging_warning
-        or game.world.turn >= game.config.max_turns - 3
+    exit_prefs = _exit_preferences(
+        game,
+        player_id,
+        eager=state in {"opening", "open", "frothy"},
+        score_threshold=100.0,
+        haircut_threshold=0.82,
     )
     if (
         state in {"opening", "open"}
@@ -403,7 +458,7 @@ def exit_timer(game: ExitWindowGame, player_id: str) -> Order:
         and p.fake_exposure < 1.0
         and p.buyer_process_stage == "none"
     ):
-        prefs: list[Order] = [Order(player_id, "term_sheet", "standard"), Order(player_id, "fake_traction", "standard"), Order(player_id, "exit_prepare")]
+        prefs: list[Order] = exit_prefs + [Order(player_id, "term_sheet", "standard"), Order(player_id, "fake_traction", "standard"), Order(player_id, "exit_prepare")]
     else:
         process_filler = (
             Order(player_id, "stabilize", "standard")
@@ -411,23 +466,25 @@ def exit_timer(game: ExitWindowGame, player_id: str) -> Order:
             else Order(player_id, "roadshow", "standard")
             if p.buyer_process_stage in {"exclusive", "diligence"}
             and p.last_roadshow_turn != game.world.turn - 1
-            and game.world.turn <= game.config.exit_now_min_turn + 2
+            and game.world.turn <= game.config.offer_min_turn + 8
+            and p.roadshow_count < 5
             else Order(player_id, "product", "standard")
             if p.buyer_process_stage in {"exclusive", "diligence"}
             else Order(player_id, "product", "standard")
         )
-        prefs = [Order(player_id, "exit_now") if ready_to_exit else process_filler, Order(player_id, "term_sheet", "standard"), Order(player_id, "exit_prepare")]
+        prefs = exit_prefs + [process_filler, Order(player_id, "term_sheet", "standard"), Order(player_id, "exit_prepare")]
     prefs += [
         Order(player_id, "roadshow", "standard")
         if game.world.turn >= 2
-        and game.world.turn <= game.config.exit_now_min_turn + 2
+        and game.world.turn <= game.config.offer_min_turn + 8
         and p.last_roadshow_turn != game.world.turn - 1
+        and p.roadshow_count < 5
         and state in {"closed", "opening"}
         else Order(player_id, "brand", "standard"),
         Order(player_id, "toxic_capital", "standard") if p.cash < 9 and game.world.turn <= 4 else Order(player_id, "brand", "standard"),
         Order(player_id, "product", "standard"),
         Order(player_id, "expand", "standard"),
-        Order(player_id, "clean_capital"),
+        Order(player_id, "clean_capital") if p.clean_debt + p.toxic_debt <= 16 else Order(player_id, "brand", "standard"),
     ]
     return choose_valid(game, player_id, prefs)
 

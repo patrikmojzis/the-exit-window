@@ -65,6 +65,9 @@ class ActionOption:
     effective_exit_window_score: float | None = None
     market_maturity: float | None = None
     expected_game_phase: str | None = None
+    offer_preview: dict[str, object] = field(default_factory=dict)
+    quarter: int | None = None
+    turn_in_quarter: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -95,6 +98,25 @@ class Order:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass
+class ExitOffer:
+    offer_id: str
+    turn: int
+    raw_score: float
+    locked_score: float
+    lock_ratio: float
+    window_state: str
+    buyer_diligence_at_offer: float
+    risk_at_offer: float
+    stress_at_offer: float
+    clean_debt_at_offer: float
+    toxic_debt_at_offer: float
+    default_count_at_offer: int
+    scandal_pressure_at_offer: float
+    clawback: float = 0.0
+    final_value: float = 0.0
 
 
 @dataclass
@@ -132,6 +154,19 @@ class PlayerState:
     term_sheet_turns: int = 0
     roadshow_count: int = 0
     last_roadshow_turn: int | None = None
+    offers: list[ExitOffer] = field(default_factory=list)
+    best_offer_score: float | None = None
+    best_offer_turn: int | None = None
+    offer_cooldown_turns: int = 0
+    post_offer_distraction_turns: int = 0
+    product_progress: int = 0
+    brand_progress: int = 0
+    team_progress: int = 0
+    last_brand_action_turn: int | None = None
+    last_stabilize_turn: int | None = None
+    consecutive_stabilizes: int = 0
+    last_major_action: str | None = None
+    final_exited: bool = False
     opening_action: str | None = None
     last_real_units: int = 0
     last_reported_units: float = 0.0
@@ -151,6 +186,9 @@ class PlayerState:
 @dataclass
 class WorldState:
     turn: int = 0
+    quarter: int = 1
+    turn_in_quarter: int = 0
+    phase_name: str = "seed"
     demand_base: float = 0.0
     input_cost: float = 1.0
     wage_level: float = 1.0
@@ -171,6 +209,8 @@ class WorldState:
     exit_window_open_turns: int = 0
     effective_exit_window_score: float | None = None
     market_maturity: float = 0.0
+    events_this_quarter: int = 0
+    quarter_history: list[dict[str, object]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

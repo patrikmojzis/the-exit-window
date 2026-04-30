@@ -71,3 +71,9 @@ V4 fixes the main API timing gaps. Legal actions now expose `stage`, `turns_rema
 ## V4.1 Addendum
 
 V4.1 adds pacing metadata for agents: `earliest_legal_turn`, `blocked_by_timing`, `raw_exit_window_score`, `effective_exit_window_score`, `market_maturity`, and `expected_game_phase`. Public/private reports also expose market maturity and effective window score, while private reports include the current early-window drag. This makes “why can’t I close yet?” visible without reading engine code.
+
+## V5 Addendum
+
+V5 adds offer-ledger API state. Legal actions now include `offer_preview`, `quarter`, and `turn_in_quarter`. Public reports expose phase/quarter fields, public offer count, offer cooldown, and best-offer band. Private reports expose exact offers, current clawback, best offer score, and progression counters.
+
+The important API semantic change: `exit_now` before `final_phase_start_turn` means “bank a buyer offer and keep playing.” In final phase it can end active turns. Agents can see this through `offer_preview.would_end_player_turns`.

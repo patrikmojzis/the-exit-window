@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 import math
 import random
@@ -12,6 +13,7 @@ from .models import (
     HEDGE_CATEGORIES,
     PRICE_POSTURES,
     ActionOption,
+    ExitOffer,
     Order,
     PlayerState,
     TurnReport,
@@ -159,9 +161,9 @@ ACTION_TEXT: dict[str, dict[str, str]] = {
     },
     "exit_now": {
         "name": "Exit Now",
-        "public": "Locks valuation and leaves the game.",
-        "private": "Requires a closeable buyer process unless the window is frothy enough for emergency exit.",
-        "risk": "Thin or dirty companies get discounted by diligence.",
+        "public": "Locks a buyer offer before the final phase; final-phase exits can end the game.",
+        "private": "Requires a closeable buyer process unless the window is frothy enough for an emergency offer.",
+        "risk": "Banked offers can be clawed back by later risk, debt, defaults, and scandals.",
     },
 }
 
@@ -219,6 +221,7 @@ class ExitWindowGame:
         )
         self.world.market_maturity = self._market_maturity()
         self.world.effective_exit_window_score = self._effective_exit_window_score()
+        self._update_phase_fields()
         self.action_log: list[dict[str, Any]] = []
         self.window_state_history: list[tuple[int, str, float]] = []
         self.market_history: list[dict[str, Any]] = []
@@ -226,6 +229,38 @@ class ExitWindowGame:
         self._defaults_this_turn = 0
         self._previous_reported_total = self.world.demand_base
         self._last_reported_growth = 1.0
+
+    def _update_phase_fields(self) -> None:
+        if self.world.turn <= 0:
+            self.world.quarter = 1
+            self.world.turn_in_quarter = 0
+        else:
+            self.world.quarter = 1 + max(0, self.world.turn - 1) // self.config.quarter_length
+            self.world.turn_in_quarter = 1 + max(0, self.world.turn - 1) % self.config.quarter_length
+        self.world.phase_name = self._phase_name_for_turn(max(1, self.world.turn))
+
+    def _phase_name_for_turn(self, turn: int) -> str:
+        if turn <= 8:
+            return "seed"
+        if turn <= 16:
+            return "positioning"
+        if turn <= 24:
+            return "growth"
+        if turn <= 32:
+            return "bubble"
+        if turn <= 40:
+            return "scrutiny"
+        if turn <= 48:
+            return "consolidation"
+        if turn <= 56:
+            return "late_window"
+        return "final_exit"
+
+    def _is_final_phase(self) -> bool:
+        return self.world.turn >= self.config.final_phase_start_turn
+
+    def _quarter_end(self) -> bool:
+        return self.world.turn > 0 and self.world.turn % self.config.quarter_length == 0
 
     def legal_actions(self, player_id: str) -> list[ActionOption]:
         return [option for option in self.action_options(player_id) if option.legal]
@@ -256,6 +291,7 @@ class ExitWindowGame:
         emergency = False
         earliest_legal_turn: int | None = None
         blocked_by_timing = False
+        offer_preview: dict[str, object] = {}
         if action == "hedge":
             categories = HEDGE_CATEGORIES
             if self.world.queued_event:
@@ -267,11 +303,8 @@ class ExitWindowGame:
         elif action == "sell_inputs":
             private_summary = f"Sells {self.config.sell_inputs_units} inventory at input_cost * sell_inputs_markup."
         elif action == "exit_now":
-            normal_close_available = (
-                self._buyer_process_can_close(p)
-                and self.exit_window_state() in {"open", "frothy"}
-                and self.world.turn >= self.config.exit_now_min_turn
-            )
+            offer_preview = self._exit_offer_preview(player_id)
+            normal_close_available = offer_preview["legal_offer_type"] in {"banked_offer", "final_exit"}
             emergency_path = (
                 self.config.allow_emergency_exit
                 and self.exit_window_state() == "frothy"
@@ -281,24 +314,26 @@ class ExitWindowGame:
             earliest_legal_turn = (
                 self.config.emergency_exit_min_turn
                 if emergency_path and not normal_close_available
+                else self.config.offer_min_turn
+                if not self._is_final_phase()
                 else self.config.exit_now_min_turn
             )
-            blocked_by_timing = self.world.turn < self.config.exit_now_min_turn and not emergency_path
+            blocked_by_timing = self.world.turn < earliest_legal_turn and not emergency_path
             haircut = self._exit_haircut(player_id)[0]
             if normal_close_available:
                 risk_warning = (
-                    f"Closeable stage exit; current expected diligence haircut is {haircut:.2f}."
-                    f"{timing_context} Full close legal after turn {self.config.exit_now_min_turn}."
+                    f"{offer_preview['public_reason']} Current expected diligence haircut is {haircut:.2f}."
+                    f"{timing_context} Offers start turn {self.config.offer_min_turn}; final exits start turn {self.config.final_phase_start_turn}."
                 )
             elif legal and emergency:
                 risk_warning = (
-                    f"Frothy emergency exit; severe {self.config.emergency_exit_penalty:.2f} penalty plus expected haircut {haircut:.2f}."
+                    f"Frothy emergency offer; severe timing risk plus expected haircut {haircut:.2f}."
                     f"{timing_context} Emergency legal after turn {self.config.emergency_exit_min_turn}."
                 )
             else:
                 risk_warning = (
-                    f"Requires closeable buyer process plus open/frothy window; current stage is {p.buyer_process_stage} "
-                    f"and expected haircut is {haircut:.2f}.{timing_context} Earliest full close turn {self.config.exit_now_min_turn}."
+                    f"Requires closeable buyer process plus an exit window; current stage is {p.buyer_process_stage} "
+                    f"and expected haircut is {haircut:.2f}.{timing_context} Earliest offer turn {self.config.offer_min_turn}; final close turn {self.config.final_phase_start_turn}."
                 )
         elif action == "term_sheet":
             earliest_legal_turn = self.config.term_sheet_min_turn
@@ -333,6 +368,9 @@ class ExitWindowGame:
             effective_exit_window_score=effective_score,
             market_maturity=market_maturity,
             expected_game_phase=self._expected_game_phase(),
+            offer_preview=offer_preview,
+            quarter=self.world.quarter,
+            turn_in_quarter=self.world.turn_in_quarter,
         )
 
     def _action_legality(self, player_id: str, action: str) -> tuple[bool, str]:
@@ -360,13 +398,17 @@ class ExitWindowGame:
         }
         if action in cash_checks and p.cash < cash_checks[action]:
             return False, f"needs cash >= {cash_checks[action]:.1f}"
-        if action == "product" and p.quality >= 6:
+        if action in {"expand", "blitz_expand", "rollup_acquisition"} and p.capacity >= self.config.capacity_cap:
+            return False, "capacity is already capped"
+        if action == "product" and p.quality >= self.config.quality_cap:
             return False, "quality is already capped"
-        if action == "brand" and p.brand >= 7:
+        if action == "brand" and p.brand >= self.config.brand_cap:
             return False, "brand is already capped"
-        if action == "patent" and p.moat + len(p.pending_moats) >= 1:
-            return False, "standard patent pipeline is already committed"
-        if action == "hire" and p.team >= 7:
+        if action == "patent" and p.moat + len(p.pending_moats) >= self.config.moat_cap:
+            return False, "patent moat cap is already committed"
+        if action == "accelerated_moat" and p.moat + len(p.pending_moats) >= self.config.moat_cap:
+            return False, "moat cap is already committed"
+        if action == "hire" and p.team >= self.config.team_cap:
             return False, "team is already capped"
         if action == "sell_inputs" and p.inventory < self.config.sell_inputs_units:
             return False, f"needs inventory >= {self.config.sell_inputs_units}"
@@ -380,31 +422,33 @@ class ExitWindowGame:
                     False,
                     f"buyer market not mature enough; term_sheet legal after turn {self.config.term_sheet_min_turn}",
                 )
+            if p.offer_cooldown_turns > 0:
+                return False, "recent offer cooldown"
             if state not in {"opening", "open", "frothy"}:
                 return False, "exit window is closed"
             if p.buyer_process_stage != "none":
                 return False, "buyer process already active"
         if action == "exit_now":
+            if self.world.turn < self.config.offer_min_turn:
+                return False, f"buyer offer market not mature until turn {self.config.offer_min_turn}"
+            if p.offer_cooldown_turns > 0:
+                return False, "recent offer cooldown"
             emergency_available = (
                 self.config.allow_emergency_exit
                 and state == "frothy"
                 and self.world.turn >= self.config.emergency_exit_min_turn
             )
-            if self._buyer_process_can_close(p):
-                if state not in {"open", "frothy"}:
-                    return False, "window is not open/frothy"
-                if self.world.turn < self.config.exit_now_min_turn:
-                    if emergency_available:
-                        return True, "frothy emergency exit with severe haircut"
-                    return False, f"exit market not mature enough; full close legal after turn {self.config.exit_now_min_turn}"
-                return True, "buyer process closeable and window available"
             if emergency_available:
-                return True, "frothy emergency exit with severe haircut"
+                return True, "frothy emergency offer available with severe clawback risk"
             if p.buyer_process_stage != "closeable":
                 return False, "buyer process is not closeable"
+            if self._is_final_phase():
+                if state not in {"opening", "open", "frothy"}:
+                    return False, "window is not opening/open/frothy"
+                return True, "final-phase close available"
             if state not in {"open", "frothy"}:
                 return False, "window is not open/frothy"
-            return False, f"exit market not mature enough; full close legal after turn {self.config.exit_now_min_turn}"
+            return True, "closeable buyer process can bank a pre-final offer"
         return True, "legal"
 
     def _action_cost(self, action: str) -> str:
@@ -436,7 +480,7 @@ class ExitWindowGame:
 
     def _action_requirements(self, action: str) -> tuple[str, ...]:
         requirements = {
-            "patent": ("no existing standard patent pipeline",),
+            "patent": (f"moat + pending_moats < {self.config.moat_cap}",),
             "hedge": ("choose category",),
             "subsidized_dump": ("posture must be dump or discount",),
             "sell_inputs": (f"inventory >= {self.config.sell_inputs_units}",),
@@ -444,15 +488,17 @@ class ExitWindowGame:
             "term_sheet": (
                 "exit window opening/open/frothy",
                 "no active buyer process",
+                "no recent offer cooldown",
                 f"world.turn >= {self.config.term_sheet_min_turn}",
             ),
             "exit_prepare": ("exit window opening/open/frothy",),
             "exit_now": (
+                f"world.turn >= {self.config.offer_min_turn} for pre-final offer",
                 "buyer_process_stage == closeable",
-                "exit window open/frothy",
-                f"world.turn >= {self.config.exit_now_min_turn} for normal close",
-                f"emergency exit only in frothy, with {self.config.emergency_exit_penalty:.2f} penalty",
-                f"emergency exit only in frothy after turn {self.config.emergency_exit_min_turn}",
+                "exit window open/frothy for banked offers",
+                f"world.turn >= {self.config.exit_now_min_turn} for final close",
+                f"emergency offer only in frothy after turn {self.config.emergency_exit_min_turn}",
+                "recent offer cooldown must be 0",
             ),
         }
         return requirements.get(action, ())
@@ -496,8 +542,13 @@ class ExitWindowGame:
         for order in full_orders:
             self.validate_order(order)
 
+        old_quarter = self.world.quarter
         self.world.turn += 1
+        self._update_phase_fields()
+        if self.world.quarter != old_quarter:
+            self.world.events_this_quarter = 0
         self._defaults_this_turn = 0
+        self._decrement_turn_cooldowns()
         self._mature_delayed_effects()
         effects = {pid: _TurnEffect() for pid in self.player_order}
         self._apply_non_market_actions(full_orders, effects)
@@ -506,6 +557,8 @@ class ExitWindowGame:
         self._apply_financials(full_orders, effects, units, resolved_event)
         self._update_world_pressure(full_orders, resolved_event)
         self._update_exit_window(resolved_event)
+        if self.config.quarterly_review_enabled and self._quarter_end():
+            self._apply_quarterly_review()
         self._resolve_exit_actions(full_orders)
         self._advance_buyer_processes()
         self._queue_next_event()
@@ -520,20 +573,14 @@ class ExitWindowGame:
 
     def final_scores(self) -> dict[str, float]:
         scores: dict[str, float] = {}
-        for pid, p in self.players.items():
-            if p.exit_score is not None:
-                scores[pid] = p.exit_score
-                continue
-            missed_exit_penalty = 0.0
-            if self.world.turn >= self.config.max_turns:
-                missed_exit_penalty = self.config.missed_exit_penalty + p.cash * self.config.missed_exit_cash_discount
-            scores[pid] = round(self.score_player(pid) - missed_exit_penalty, 2)
+        for pid in self.players:
+            scores[pid] = self._final_due_diligence_score(pid)
         return scores
 
     def score_player(self, player_id: str, emergency_exit: bool = False) -> float:
         p = self._player(player_id)
-        recent_real = self._recent_average(p.units_history)
-        recent_reported = self._recent_average(p.reported_history)
+        recent_real = self._recent_average(p.units_history, self.config.scoring_recent_window)
+        recent_reported = self._recent_average(p.reported_history, self.config.scoring_recent_window)
         report_discount = max(
             0.25,
             1.0
@@ -558,9 +605,9 @@ class ExitWindowGame:
             + p.quality * 1.7
             + p.brand * 1.7
             + p.team * 2.0
-            + p.moat * 4.5
+            + p.moat * 7.0
             + p.influence * 0.5
-            + p.opponents_exposed * 13.0
+            + p.opponents_exposed * 5.0
             + inventory_option_value
             + clean_survivor_bonus
             + bad_market_survivor_bonus
@@ -580,10 +627,10 @@ class ExitWindowGame:
         p.exit_readiness_last = haircut
         penalties = (
             p.clean_debt * 0.65
-            + p.toxic_debt * 0.50
-            + p.risk * 3.0
-            + p.stress * 5.0
-            + p.default_count * 18.0
+            + p.toxic_debt * 1.15
+            + p.risk * 4.25
+            + p.stress * 5.5
+            + p.default_count * 28.0
             + p.diligence_hits * self.config.diligence_exit_penalty
             + self.world.scandal_pressure * p.risk * 0.30
         )
@@ -594,7 +641,7 @@ class ExitWindowGame:
 
     def _exit_haircut(self, player_id: str) -> tuple[float, dict[str, float]]:
         p = self._player(player_id)
-        recent_real = self._recent_average(p.units_history)
+        recent_real = self._recent_average(p.units_history, self.config.scoring_recent_window)
         history_depth = min(1.0, len(p.units_history) / self.config.exit_history_full_turns)
         traction_depth = min(
             1.0,
@@ -637,6 +684,126 @@ class ExitWindowGame:
             "operating_age_drag": round(operating_age_drag, 4),
         }
         return round(haircut, 4), components
+
+    def _offer_lock_ratio(self, player_id: str) -> float:
+        p = self._player(player_id)
+        ratio = self.config.offer_lock_base + self.config.offer_lock_maturity_weight * self._market_maturity()
+        if self.exit_window_state() == "frothy":
+            ratio += self.config.offer_lock_frothy_bonus
+        if p.buyer_process_stage == "closeable":
+            ratio += self.config.offer_lock_closeable_bonus
+        return round(self._clamp(ratio, 0.50, 0.98), 4)
+
+    def _create_exit_offer(self, player_id: str) -> ExitOffer:
+        p = self._player(player_id)
+        raw_score = self.score_player(player_id, emergency_exit=False)
+        lock_ratio = self._offer_lock_ratio(player_id)
+        locked_score = round(raw_score * lock_ratio, 2)
+        offer = ExitOffer(
+            offer_id=f"{player_id}-offer-{len(p.offers) + 1}-t{self.world.turn}",
+            turn=self.world.turn,
+            raw_score=raw_score,
+            locked_score=locked_score,
+            lock_ratio=lock_ratio,
+            window_state=self.exit_window_state(),
+            buyer_diligence_at_offer=round(self.world.buyer_diligence, 4),
+            risk_at_offer=round(p.risk, 4),
+            stress_at_offer=round(p.stress, 4),
+            clean_debt_at_offer=round(p.clean_debt, 4),
+            toxic_debt_at_offer=round(p.toxic_debt, 4),
+            default_count_at_offer=p.default_count,
+            scandal_pressure_at_offer=round(self.world.scandal_pressure, 4),
+        )
+        p.offers.append(offer)
+        p.offers.sort(key=lambda item: item.locked_score, reverse=True)
+        del p.offers[self.config.max_offers_kept :]
+        for current in p.offers:
+            current.clawback = round(self._offer_clawback(player_id, current), 2)
+            current.final_value = round(max(0.0, current.locked_score - current.clawback), 2)
+        best = max(p.offers, key=lambda item: item.final_value)
+        p.best_offer_score = best.final_value
+        p.best_offer_turn = best.turn
+        p.offer_cooldown_turns = self.config.buyer_process_cooldown_after_offer
+        p.post_offer_distraction_turns = 2
+        p.buyer_process_stage = "none"
+        p.buyer_process_turns_remaining = 0
+        p.buyer_process_entered_turn = None
+        p.buyer_process_expires_turn = None
+        p.prepared_exit = False
+        p.term_sheet_turns = 0
+        return offer
+
+    def _offer_clawback(self, player_id: str, offer: ExitOffer) -> float:
+        p = self._player(player_id)
+        risk_delta = max(0.0, p.risk - offer.risk_at_offer)
+        stress_delta = max(0.0, p.stress - offer.stress_at_offer)
+        debt_delta = max(
+            0.0,
+            (p.clean_debt + p.toxic_debt) - (offer.clean_debt_at_offer + offer.toxic_debt_at_offer),
+        )
+        default_delta = max(0, p.default_count - offer.default_count_at_offer)
+        scandal_delta = max(0.0, self.world.scandal_pressure - offer.scandal_pressure_at_offer)
+        return (
+            risk_delta * self.config.offer_clawback_risk_delta
+            + stress_delta * self.config.offer_clawback_stress_delta
+            + debt_delta * self.config.offer_clawback_debt_delta
+            + default_delta * self.config.offer_clawback_default_delta
+            + scandal_delta * self.config.offer_clawback_scandal_delta
+        )
+
+    def _best_offer_value(self, player_id: str) -> float:
+        p = self._player(player_id)
+        best = 0.0
+        for offer in p.offers:
+            offer.clawback = round(self._offer_clawback(player_id, offer), 2)
+            offer.final_value = round(max(0.0, offer.locked_score - offer.clawback), 2)
+            best = max(best, offer.final_value)
+        if p.offers:
+            best_offer = max(p.offers, key=lambda item: item.final_value)
+            p.best_offer_score = best_offer.final_value
+            p.best_offer_turn = best_offer.turn
+        return round(best, 2)
+
+    def _final_due_diligence_score(self, player_id: str) -> float:
+        p = self._player(player_id)
+        current = self.score_player(player_id)
+        offer_value = self._best_offer_value(player_id)
+        if p.final_exited or (p.exited and p.exit_turn is not None and p.exit_turn >= self.config.final_phase_start_turn):
+            return round(max(current * self.config.final_offer_bonus, offer_value), 2)
+        if offer_value > 0:
+            return round(max(current, offer_value), 2)
+        if self.world.turn >= self.config.max_turns:
+            return round(current - self.config.missed_exit_penalty - p.cash * self.config.missed_exit_cash_discount, 2)
+        return round(current, 2)
+
+    def _exit_offer_preview(self, player_id: str) -> dict[str, object]:
+        p = self._player(player_id)
+        state = self.exit_window_state()
+        legal_type = "none"
+        reason = "No offer can be locked yet."
+        if (
+            self.config.allow_emergency_exit
+            and self.world.turn >= self.config.emergency_exit_min_turn
+            and state == "frothy"
+            and p.offer_cooldown_turns == 0
+        ):
+            legal_type = "emergency_offer"
+            reason = "Frothy emergency offer can be locked before the process is closeable."
+        if p.buyer_process_stage == "closeable" and p.offer_cooldown_turns == 0:
+            if self._is_final_phase() and state in {"opening", "open", "frothy"}:
+                legal_type = "final_exit"
+                reason = "Final phase close would end active turns."
+            elif self.world.turn >= self.config.offer_min_turn and state in {"open", "frothy"}:
+                legal_type = "banked_offer"
+                reason = "Pre-final close would bank an offer; player keeps operating."
+        return {
+            "legal_offer_type": legal_type,
+            "estimated_lock_ratio": self._offer_lock_ratio(player_id),
+            "public_reason": reason,
+            "would_end_player_turns": legal_type == "final_exit",
+            "best_offer_score": p.best_offer_score,
+            "best_offer_turn": p.best_offer_turn,
+        }
 
     def _buyer_process_can_close(self, p: PlayerState) -> bool:
         return p.buyer_process_stage == "closeable"
@@ -726,22 +893,70 @@ class ExitWindowGame:
         )
 
     def _effective_exit_window_score(self) -> float:
+        return max(0.0, self.world.exit_window_score - self._market_maturity_drag())
+
+    def _market_maturity_drag(self) -> float:
         drag = max(0, self.config.exit_market_maturity_full_turn - self.world.turn)
-        drag *= self.config.exit_market_maturity_drag_per_missing_turn
-        return max(0.0, self.world.exit_window_score - drag)
+        return drag * self.config.exit_market_maturity_drag_per_missing_turn
 
     def _expected_game_phase(self) -> str:
-        if self.world.turn < self.config.term_sheet_min_turn:
-            return "build"
-        if self.world.turn < self.config.exit_now_min_turn:
-            return "buyer_process"
-        return "exit_window"
+        return self.world.phase_name
 
     def _player(self, player_id: str) -> PlayerState:
         try:
             return self.players[player_id]
         except KeyError as exc:
             raise ValueError(f"unknown player_id: {player_id}") from exc
+
+    def _progress_required(self, current_level: int, track: str) -> int:
+        if track in {"quality", "brand"}:
+            if current_level < 3:
+                return 1
+            if current_level < 6:
+                return 2
+            if current_level < 9:
+                return 3
+            return 4
+        if current_level < 4:
+            return 1
+        if current_level < 7:
+            return 2
+        return 3
+
+    def _apply_progress_gain(self, p: PlayerState, track: str, amount: int = 1) -> None:
+        if track == "quality":
+            if p.quality < self.config.early_direct_quality_cap:
+                p.quality = min(self.config.quality_cap, p.quality + amount)
+                return
+            p.product_progress += amount
+            while p.quality < self.config.quality_cap:
+                required = self._progress_required(p.quality, "quality")
+                if p.product_progress < required:
+                    break
+                p.product_progress -= required
+                p.quality += 1
+        elif track == "brand":
+            if p.brand < self.config.early_direct_brand_cap:
+                p.brand = min(self.config.brand_cap, p.brand + amount)
+                return
+            p.brand_progress += amount
+            while p.brand < self.config.brand_cap:
+                required = self._progress_required(p.brand, "brand")
+                if p.brand_progress < required:
+                    break
+                p.brand_progress -= required
+                p.brand += 1
+        elif track == "team":
+            if p.team < self.config.early_direct_team_cap:
+                p.team = min(self.config.team_cap, p.team + amount)
+                return
+            p.team_progress += amount
+            while p.team < self.config.team_cap:
+                required = self._progress_required(p.team, "team")
+                if p.team_progress < required:
+                    break
+                p.team_progress -= required
+                p.team += 1
 
     def _mature_delayed_effects(self) -> None:
         for p in self.players.values():
@@ -757,8 +972,13 @@ class ExitWindowGame:
                 else:
                     next_pending.append(turns)
             if matured:
-                p.moat += matured
+                p.moat = min(self.config.moat_cap, p.moat + matured)
             p.pending_moats = next_pending
+
+    def _decrement_turn_cooldowns(self) -> None:
+        for p in self.players.values():
+            p.offer_cooldown_turns = max(0, p.offer_cooldown_turns - 1)
+            p.post_offer_distraction_turns = max(0, p.post_offer_distraction_turns - 1)
 
     def _apply_non_market_actions(self, orders: list[Order], effects: dict[str, _TurnEffect]) -> None:
         leaks: list[tuple[str, str]] = []
@@ -779,27 +999,43 @@ class ExitWindowGame:
 
             if order.action == "expand":
                 p.cash -= self.config.expand_cost
-                p.capacity += self.config.expand_capacity_gain
+                p.capacity = min(self.config.capacity_cap, p.capacity + self.config.expand_capacity_gain)
             elif order.action == "product":
                 p.cash -= self.config.product_cost
-                p.quality = min(6, p.quality + 1)
+                self._apply_progress_gain(p, "quality", self.config.product_progress_base)
                 self.world.public_trust += 0.12
             elif order.action == "brand":
                 p.cash -= self.config.brand_cost
-                p.brand = min(7, p.brand + 1)
+                self._apply_progress_gain(p, "brand", self.config.brand_progress_base)
+                p.last_brand_action_turn = self.world.turn
                 self.world.market_sentiment += 0.16
             elif order.action == "patent":
                 p.cash -= self.config.patent_cost
                 p.pending_moats.append(self.config.patent_delay)
-                p.risk += 2.0
+                p.risk += self.config.standard_patent_risk
                 self.world.investor_appetite += 0.08
             elif order.action == "hire":
                 p.cash -= self.config.hire_cost_per_wage * self.world.wage_level
-                p.team = min(7, p.team + 1)
+                self._apply_progress_gain(p, "team", self.config.team_progress_base)
             elif order.action == "stabilize":
-                p.cash += self.config.stabilize_cash_gain
-                p.stress = max(0.0, p.stress - self.config.stabilize_stress_reduction)
+                repeat = (
+                    p.last_major_action == "stabilize"
+                    or (
+                        p.last_stabilize_turn is not None
+                        and self.world.turn - p.last_stabilize_turn <= self.config.stabilize_repeat_window
+                    )
+                )
+                cash_gain = self.config.stabilize_repeat_cash_gain if repeat else self.config.stabilize_cash_gain
+                stress_reduction = (
+                    self.config.stabilize_repeat_stress_reduction
+                    if repeat
+                    else self.config.stabilize_stress_reduction
+                )
+                p.cash += cash_gain
+                p.stress = max(0.0, p.stress - stress_reduction)
                 p.risk = max(0.0, p.risk - self.config.stabilize_risk_reduction)
+                p.consecutive_stabilizes = p.consecutive_stabilizes + 1 if repeat else 1
+                p.last_stabilize_turn = self.world.turn
             elif order.action == "hedge":
                 p.cash -= self.config.hedge_cost
                 p.hedges.add(str(order.category))
@@ -844,7 +1080,7 @@ class ExitWindowGame:
                 self.world.buyer_diligence += self.config.term_sheet_buyer_diligence_gain
             elif order.action == "blitz_expand":
                 p.cash -= self.config.blitz_cost
-                p.capacity += self.config.blitz_capacity_gain
+                p.capacity = min(self.config.capacity_cap, p.capacity + self.config.blitz_capacity_gain)
                 p.risk += self.config.blitz_risk
                 p.stress += self.config.blitz_stress
                 self.world.regulatory_heat += 1.0
@@ -856,6 +1092,7 @@ class ExitWindowGame:
                 p.risk += 0.15
                 effects[p.player_id].appeal_bonus += self.config.subsidized_dump_appeal_bonus
                 effects[p.player_id].margin_penalty_per_unit += self.config.subsidized_dump_margin_penalty
+                effects[p.player_id].reported_bonus += 20.0 + p.capacity * 0.75
                 self.world.public_trust -= 0.16
                 self.world.regulatory_heat += 0.25
                 self.world.market_sentiment += 0.15
@@ -910,8 +1147,8 @@ class ExitWindowGame:
                 self.world.buyer_diligence = max(0.0, self.world.buyer_diligence - 0.35)
             elif order.action == "rollup_acquisition":
                 p.cash -= self.config.rollup_cost
-                p.capacity += self.config.rollup_capacity_gain
-                p.team = min(7, p.team + 1)
+                p.capacity = min(self.config.capacity_cap, p.capacity + self.config.rollup_capacity_gain)
+                p.team = min(self.config.team_cap, p.team + 1)
                 p.toxic_debt += self.config.rollup_toxic_debt
                 p.risk += self.config.rollup_risk
                 effects[p.player_id].reported_bonus += self.config.rollup_reported_units
@@ -923,6 +1160,7 @@ class ExitWindowGame:
                 p.prepared_exit = True
             elif order.action == "exit_now":
                 pass
+            p.last_major_action = order.action
         for attacker_id, target_id in leaks:
             self._resolve_diligence_leak(attacker_id, target_id)
 
@@ -974,6 +1212,7 @@ class ExitWindowGame:
         if not event:
             return None
         self.world.event_history.append(event)
+        self.world.events_this_quarter += 1
         if event == "rate_shock":
             self.world.capital_heat = max(0.0, self.world.capital_heat - 2.0)
             self.world.rate_environment += 1.0
@@ -996,9 +1235,9 @@ class ExitWindowGame:
         elif event == "talent_strike":
             self.world.wage_level += 1.0
         elif event == "demand_backlash":
-            self.world.public_trust = max(0.0, self.world.public_trust - 0.8)
-            self.world.market_sentiment -= 0.8
-            self.world.investor_appetite -= 0.45
+            self.world.public_trust = max(0.0, self.world.public_trust - 0.45)
+            self.world.market_sentiment -= 0.55
+            self.world.investor_appetite -= 0.30
             for p in self.players.values():
                 if p.fake_exposure >= 1.0 and "demand" not in p.hedges:
                     p.brand = max(0, p.brand - 1)
@@ -1111,6 +1350,8 @@ class ExitWindowGame:
             if self.world.supply_pressure >= 2.0 and p.inventory <= 0 and order.action not in {"hoard", "sell_inputs"}:
                 margin_penalty += real_units * self.config.supply_pressure_competitor_penalty
             profit = revenue - cogs - wage_cost - debt_service - margin_penalty
+            if p.post_offer_distraction_turns > 0:
+                profit -= 1.0
             p.cash += profit
 
             if order.posture == "dump" and real_units > 0:
@@ -1123,7 +1364,7 @@ class ExitWindowGame:
                         p.brand = max(0, p.brand - 1)
             if order.posture == "premium" and real_units > 0:
                 if p.quality + p.brand + p.moat >= 5 and real_units >= max(2, p.capacity // 2):
-                    p.brand = min(7, p.brand + 1)
+                    p.brand = min(self.config.brand_cap, p.brand + 1)
                 elif p.quality + p.brand + p.moat < 4:
                     p.brand = max(0, p.brand - 1)
 
@@ -1179,6 +1420,7 @@ class ExitWindowGame:
         hires = actions.count("hire")
         expands = actions.count("expand") + actions.count("blitz_expand")
         hoards = actions.count("hoard")
+        clean_actions = sum(actions.count(action) for action in ("product", "brand", "hire", "stabilize", "lobby"))
         dirty = sum(
             actions.count(action)
             for action in ("toxic_capital", "blitz_expand", "subsidized_dump", "fake_traction", "accelerated_moat", "hoard", "rollup_acquisition")
@@ -1194,7 +1436,7 @@ class ExitWindowGame:
         self.world.capital_heat += actions.count("clean_capital") * 0.1 + actions.count("toxic_capital") * 0.25 - 0.18
         avg_risk = sum(p.risk for p in active) / active_count
         self.world.regulatory_heat += avg_risk * 0.05 + dirty * 0.08 - 0.08
-        self.world.public_trust += 0.05 - dirty * 0.025 - self.world.scandal_pressure * 0.025 - defaults * 0.4
+        self.world.public_trust += 0.08 + clean_actions * 0.025 - dirty * 0.02 - self.world.scandal_pressure * 0.012 - defaults * 0.35
         self.world.market_sentiment += max(0.0, self._last_reported_growth - 1.0) * 0.28 - self.world.scandal_pressure * 0.055
         self.world.investor_appetite += max(0.0, self._last_reported_growth - 1.0) * 0.20 - self.world.rate_environment * 0.035 - defaults * 0.3
         toxic_backlash = total_toxic / (70.0 * active_count) + total_fake / (24.0 * active_count)
@@ -1202,6 +1444,14 @@ class ExitWindowGame:
         self.world.rate_environment = max(0.0, self.world.rate_environment - 0.03 + self.world.capital_heat * 0.01)
         self.world.buyer_diligence += self.world.scandal_pressure * 0.038 + total_toxic / (140.0 * active_count) - self.world.investor_appetite * 0.012
         self.world.supply_pressure += hoards * 0.55 + max(0, expands - 1) * 0.12 - 0.16
+        if self.world.phase_name == "bubble":
+            self.world.market_sentiment += 0.20
+            self.world.investor_appetite += 0.15
+        elif self.world.phase_name in {"consolidation", "late_window", "final_exit"}:
+            recovery = {"consolidation": 0.28, "late_window": 0.75, "final_exit": 1.05}[self.world.phase_name]
+            self.world.scandal_pressure = max(0.0, self.world.scandal_pressure - recovery)
+            self.world.buyer_diligence = max(0.0, self.world.buyer_diligence - recovery * 1.25)
+            self.world.public_trust += recovery * 1.8
 
         if event == "demand_boom":
             self.world.demand_base += 1.0
@@ -1230,6 +1480,16 @@ class ExitWindowGame:
         prior_score = self.world.exit_window_score
         prior_state = self.exit_window_state()
         delta = -0.20
+        delta += {
+            "seed": -0.05,
+            "positioning": 0.12,
+            "growth": 0.35,
+            "bubble": 0.85,
+            "scrutiny": -0.25,
+            "consolidation": 0.55,
+            "late_window": 1.25,
+            "final_exit": 1.10,
+        }.get(self.world.phase_name, 0.0)
         delta += (self.world.market_sentiment - 5.0) * 0.17
         delta += (self.world.investor_appetite - 5.0) * 0.15
         delta += (self.world.public_trust - 5.0) * 0.09
@@ -1252,10 +1512,22 @@ class ExitWindowGame:
         if prior_score >= self.config.exit_frothy_min:
             delta -= 0.75 + self.world.scandal_pressure * 0.04
             self.world.buyer_diligence = min(10.0, self.world.buyer_diligence + 0.25)
-        if prior_state in {"open", "frothy"} and self.world.exit_window_open_turns >= 2:
+        if (
+            prior_state in {"open", "frothy"}
+            and self.world.exit_window_open_turns >= 2
+            and self.world.phase_name != "final_exit"
+        ):
             delta -= self.config.mid_window_volatility_drag * (self.world.exit_window_open_turns - 1)
+        if self.world.phase_name in {"late_window", "final_exit"} and prior_score < self.config.exit_open_min:
+            delta += (self.config.exit_open_min - prior_score) * 0.22
         self.world.exit_window_trend = delta
         self.world.exit_window_score = self._clamp(self.world.exit_window_score + delta, 0.0, 10.0)
+        if self.world.phase_name == "bubble":
+            self.world.exit_window_score = max(self.world.exit_window_score, self.config.exit_open_min + 2.1)
+        if self.world.phase_name == "scrutiny" and self.world.turn_in_quarter <= 4:
+            self.world.exit_window_score = max(self.world.exit_window_score, self.config.exit_open_min + 1.8)
+        if self.world.phase_name == "final_exit":
+            self.world.exit_window_score = max(self.world.exit_window_score, self.config.exit_open_min + 0.1)
         self.world.market_maturity = self._market_maturity()
         self.world.effective_exit_window_score = self._effective_exit_window_score()
         state = self.exit_window_state()
@@ -1270,10 +1542,53 @@ class ExitWindowGame:
             self.world.exit_window_open_turns = 0
         self.window_state_history.append((self.world.turn, state, round(self._effective_exit_window_score(), 2)))
 
+    def _apply_quarterly_review(self) -> None:
+        active = [p for p in self.players.values() if not p.exited]
+        total_revenue = 0.0
+        for p in active:
+            if p.cash <= 6.0:
+                p.stress += self.config.quarterly_review_stress_from_low_cash
+            if (
+                p.last_brand_action_turn is None
+                or self.world.turn - p.last_brand_action_turn >= self.config.quarterly_review_inactive_brand_turns
+            ):
+                p.brand = max(0, p.brand - self.config.quarterly_review_brand_decay)
+            recent_units = p.units_history[-self.config.quarter_length :]
+            avg_units = self._recent_average(recent_units, self.config.quarter_length)
+            if avg_units < p.capacity * self.config.quarterly_review_idle_capacity_utilization_threshold:
+                p.stress += self.config.quarterly_review_idle_capacity_stress
+            if p.risk >= 5:
+                self.world.buyer_diligence += self.config.quarterly_review_high_risk_diligence_gain
+            if p.offers:
+                self._best_offer_value(p.player_id)
+            recent_profit = p.profit_history[-self.config.quarter_length :]
+            total_revenue += sum(max(0.0, value) for value in recent_profit)
+
+        reported_total = max(1.0, sum(p.last_reported_units for p in self.players.values()))
+        leader = max(active, key=lambda p: p.last_reported_units, default=None)
+        event_counts = Counter(self.world.event_history[-self.world.events_this_quarter :]) if self.world.events_this_quarter else Counter()
+        self.world.quarter_history.append(
+            {
+                "quarter": self.world.quarter,
+                "turn": self.world.turn,
+                "total_revenue": round(total_revenue, 2),
+                "average_input_cost": round(self.world.input_cost, 2),
+                "capital_heat": round(self.world.capital_heat, 2),
+                "regulatory_heat": round(self.world.regulatory_heat, 2),
+                "public_trust": round(self.world.public_trust, 2),
+                "event_counts_this_quarter": dict(event_counts),
+                "leading_player_public_id": leader.player_id if leader else None,
+                "top_market_share": round((leader.last_reported_units / reported_total), 2) if leader else 0.0,
+            }
+        )
+        self.world.buyer_diligence = self._clamp(self.world.buyer_diligence, 0.0, 10.0)
+
     def _record_market_state(self, resolved_event: str | None) -> None:
         self.market_history.append(
             {
                 "turn": self.world.turn,
+                "quarter": self.world.quarter,
+                "phase_name": self.world.phase_name,
                 "exit_window_state": self.exit_window_state(),
                 "exit_window_score": round(self.world.exit_window_score, 2),
                 "effective_exit_window_score": round(self._effective_exit_window_score(), 2),
@@ -1291,34 +1606,26 @@ class ExitWindowGame:
         )
 
     def _resolve_exit_actions(self, orders: list[Order]) -> None:
-        state = self.exit_window_state()
         for order in orders:
             p = self.players[order.player_id]
             if p.exited:
                 continue
+            state = self.exit_window_state()
             if order.action == "exit_prepare" and state in {"opening", "open", "frothy"}:
                 p.prepared_exit = True
             elif order.action == "exit_now":
-                emergency = False
-                if (
-                    self._buyer_process_can_close(p)
-                    and state in {"open", "frothy"}
-                    and self.world.turn >= self.config.exit_now_min_turn
-                ):
-                    pass
-                elif (
-                    self.config.allow_emergency_exit
-                    and state == "frothy"
-                    and self.world.turn >= self.config.emergency_exit_min_turn
-                ):
-                    emergency = True
-                else:
+                legal, _reason = self._action_legality(p.player_id, "exit_now")
+                if not legal:
                     continue
-                p.exit_score = self.score_player(p.player_id, emergency_exit=emergency)
-                p.exit_haircut_last = self._exit_haircut(p.player_id)[0]
-                p.exit_readiness_last = p.exit_haircut_last
-                p.exit_turn = self.world.turn
-                p.exited = True
+                self._create_exit_offer(p.player_id)
+                if self._is_final_phase():
+                    p.exited = True
+                    p.final_exited = True
+                    p.exit_turn = self.world.turn
+                    p.exit_score = self._final_due_diligence_score(p.player_id)
+                else:
+                    p.exit_score = None
+                    p.exit_turn = None
 
     def _queue_next_event(self) -> None:
         active = [p for p in self.players.values() if not p.exited]
@@ -1359,7 +1666,10 @@ class ExitWindowGame:
             reverse=True,
         )
         event, pressure = ranked[0]
-        self.world.queued_event = event if pressure >= self.config.event_threshold else None
+        threshold = self.config.event_threshold
+        if self.world.events_this_quarter >= self.config.quarter_event_budget:
+            threshold += 4.0
+        self.world.queued_event = event if pressure >= threshold else None
 
     def _clear_used_hedges(self, event: str | None) -> None:
         if not event:
@@ -1369,6 +1679,7 @@ class ExitWindowGame:
             p.hedges.discard(category)
 
     def _report(self, resolved_event: str | None) -> TurnReport:
+        self._update_phase_fields()
         return TurnReport(
             turn=self.world.turn,
             resolved_event=resolved_event,
@@ -1386,10 +1697,15 @@ class ExitWindowGame:
                 "raw_exit_window_score": round(self.world.exit_window_score, 2),
                 "effective_exit_window_score": round(self._effective_exit_window_score(), 2),
                 "market_maturity": round(self._market_maturity(), 3),
+                "market_maturity_drag": round(self._market_maturity_drag(), 2),
                 "exit_market_maturity_full_turn": self.config.exit_market_maturity_full_turn,
+                "final_phase_start_turn": self.config.final_phase_start_turn,
+                "offer_min_turn": self.config.offer_min_turn,
+                "term_sheet_min_turn": self.config.term_sheet_min_turn,
                 "resolved_event": resolved_event,
                 "market_narrative": self._market_narrative(),
                 "queued_event_category": EVENT_CATEGORIES.get(self.world.queued_event),
+                "quarterly_review": self.world.quarter_history[-1] if self._quarter_end() and self.world.quarter_history else None,
             },
             "players": {
                 pid: {
@@ -1415,6 +1731,11 @@ class ExitWindowGame:
                     "buyer_process_expires_turn": p.buyer_process_expires_turn,
                     "buyer_process": p.buyer_process_stage,
                     "buyer_process_expiring": p.buyer_process_stage == "closeable" and p.buyer_process_turns_remaining == 1,
+                    "offer_locked": bool(p.offers),
+                    "offer_count": len(p.offers),
+                    "best_offer_band": self._offer_band(p.best_offer_score),
+                    "offer_cooldown_turns": p.offer_cooldown_turns,
+                    "final_exited": p.final_exited,
                     "exited": p.exited,
                     "exit_score": p.exit_score,
                     "prepared_exit": p.prepared_exit,
@@ -1429,17 +1750,46 @@ class ExitWindowGame:
         p = self._player(player_id)
         haircut, components = self._exit_haircut(player_id)
         state = self.exit_window_state()
-        early_window_drag = max(0, self.config.exit_market_maturity_full_turn - self.world.turn)
-        early_window_drag *= self.config.exit_market_maturity_drag_per_missing_turn
+        early_window_drag = self._market_maturity_drag()
+        offers = []
+        for offer in p.offers:
+            offer.clawback = round(self._offer_clawback(player_id, offer), 2)
+            offer.final_value = round(max(0.0, offer.locked_score - offer.clawback), 2)
+            offers.append(
+                {
+                    "offer_id": offer.offer_id,
+                    "turn": offer.turn,
+                    "raw_score": offer.raw_score,
+                    "locked_score": offer.locked_score,
+                    "lock_ratio": offer.lock_ratio,
+                    "window_state": offer.window_state,
+                    "current_clawback": offer.clawback,
+                    "final_value": offer.final_value,
+                    "buyer_diligence_at_offer": offer.buyer_diligence_at_offer,
+                    "risk_at_offer": offer.risk_at_offer,
+                    "stress_at_offer": offer.stress_at_offer,
+                    "clean_debt_at_offer": offer.clean_debt_at_offer,
+                    "toxic_debt_at_offer": offer.toxic_debt_at_offer,
+                    "default_count_at_offer": offer.default_count_at_offer,
+                    "scandal_pressure_at_offer": offer.scandal_pressure_at_offer,
+                }
+            )
         return {
             "player": p.to_dict(),
+            "offers": offers,
+            "best_offer_score": self._best_offer_value(player_id),
+            "offer_preview": self._exit_offer_preview(player_id),
             "exit_haircut": haircut,
             "exit_haircut_components": components,
             "raw_exit_window_score": round(self.world.exit_window_score, 2),
             "effective_exit_window_score": round(self._effective_exit_window_score(), 2),
             "market_maturity": round(self._market_maturity(), 3),
+            "market_maturity_drag": round(self._market_maturity_drag(), 2),
             "exit_market_maturity_full_turn": self.config.exit_market_maturity_full_turn,
             "early_exit_window_drag": round(early_window_drag, 2),
+            "phase_name": self.world.phase_name,
+            "quarter": self.world.quarter,
+            "turn_in_quarter": self.world.turn_in_quarter,
             "buyer_process_stage": p.buyer_process_stage,
             "buyer_process_turns_remaining": p.buyer_process_turns_remaining,
             "buyer_process_expires_turn": p.buyer_process_expires_turn,
@@ -1450,6 +1800,16 @@ class ExitWindowGame:
             and state == "frothy"
             and self.world.turn >= self.config.emergency_exit_min_turn,
             "queued_event_category": EVENT_CATEGORIES.get(self.world.queued_event),
+            "progression": {
+                "product_progress": p.product_progress,
+                "brand_progress": p.brand_progress,
+                "team_progress": p.team_progress,
+                "progress_required": {
+                    "quality": self._progress_required(p.quality, "quality"),
+                    "brand": self._progress_required(p.brand, "brand"),
+                    "team": self._progress_required(p.team, "team"),
+                },
+            },
             "legal_actions": [option.to_dict() for option in self.legal_actions(player_id)],
             "all_actions": [option.to_dict() for option in self.action_options(player_id, include_unavailable=True)],
             "last_financials": {
@@ -1468,6 +1828,11 @@ class ExitWindowGame:
                 if pid != player_id
             },
         }
+
+    def _offer_band(self, score: float | None) -> str:
+        if score is None or score <= 0:
+            return "none"
+        return self._band(score, (50, 100, 160), ("weak", "credible", "strong", "blockbuster"))
 
     def _market_narrative(self) -> str:
         if self.world.scandal_pressure >= 6:

@@ -59,6 +59,12 @@ class ActionOption:
     turns_remaining: int | None = None
     expected_haircut: float | None = None
     posture_effects: dict[str, dict[str, object]] = field(default_factory=dict)
+    earliest_legal_turn: int | None = None
+    blocked_by_timing: bool = False
+    raw_exit_window_score: float | None = None
+    effective_exit_window_score: float | None = None
+    market_maturity: float | None = None
+    expected_game_phase: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -124,6 +130,8 @@ class PlayerState:
     opponents_exposed: int = 0
     exit_forecast: str | None = None
     term_sheet_turns: int = 0
+    roadshow_count: int = 0
+    last_roadshow_turn: int | None = None
     opening_action: str | None = None
     last_real_units: int = 0
     last_reported_units: float = 0.0
@@ -161,6 +169,8 @@ class WorldState:
     event_history: list[str] = field(default_factory=list)
     exit_window_open_since_turn: int | None = None
     exit_window_open_turns: int = 0
+    effective_exit_window_score: float | None = None
+    market_maturity: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

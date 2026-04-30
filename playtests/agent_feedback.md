@@ -65,3 +65,7 @@ Unavailable actions: clear.
 ## V4 Addendum
 
 V4 should reduce agent confusion around exit timing. Agents can now see buyer-process stage, remaining turns, expected haircut, posture effects, hedge category, and compact history orders directly in JSON. The remaining weak spot for future playtests is not legibility; it is whether price-war/dumping has enough payoff for a human or agent to choose it outside a gimmick line.
+
+## V4.1 Addendum
+
+Agents now get explicit lifecycle signals: build phase, buyer-process phase, exit-window phase, earliest legal turns, timing blocks, and raw versus effective market scores. That should make longform play more legible. Watch for one new confusion point in live play: agents may over-roadshow or over-stabilize if they do not understand that waiting still risks missed-window penalties.

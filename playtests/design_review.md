@@ -52,3 +52,9 @@ Regulator: finally has an “aha” path: do not leak blindly, target the dirty 
 ## V4 Addendum
 
 The live 2-player mirror failure was `product -> expand -> term_sheet -> exit_now`: both agents could convert a thin clean company into a full-value early tie. V4 fixes that by making `term_sheet` start a staged buyer process and by applying an exit-depth haircut. The new expected outcome is: turn-3 `exit_now` is illegal, closeable exits arrive later, and thin closes are discounted. This makes the next live match more about building value, manipulating narrative, and surviving diligence than simply grabbing the first hot window.
+
+## V4.1 Addendum
+
+V4 fixed the speedrun, but live pacing still felt like a sprint. V4.1 targets a 14-16 turn lifecycle: term sheets are gated until turn 3, full closes until turn 8, buyer stages last 2/2/3 turns, and early market hype is discounted by maturity drag.
+
+The seed-999 400-game smoke now averages 15.82 turns with median first exit on turn 14 and no exits before turn 8. That is good for a 30-minute live match. The balance smell is not gone: clean/regulator dumb bots still dominate, while hoarder and price-war need a focused V4.2 conversion patch.

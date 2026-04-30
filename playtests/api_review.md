@@ -67,3 +67,7 @@ The main ergonomic issue is size: resolve/history reports include repeated full 
 ## V4 Addendum
 
 V4 fixes the main API timing gaps. Legal actions now expose `stage`, `turns_remaining`, `expected_haircut`, `requires`, `posture_effects`, and clearer `risk_warning` text. `hedge` names the queued event category, `sell_inputs` states its conversion basis, and public/private reports include buyer-process stage without leaking exact private haircut components. `/history?compact=true` now includes submitted orders plus compact public reports for replay.
+
+## V4.1 Addendum
+
+V4.1 adds pacing metadata for agents: `earliest_legal_turn`, `blocked_by_timing`, `raw_exit_window_score`, `effective_exit_window_score`, `market_maturity`, and `expected_game_phase`. Public/private reports also expose market maturity and effective window score, while private reports include the current early-window drag. This makes “why can’t I close yet?” visible without reading engine code.

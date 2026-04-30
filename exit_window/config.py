@@ -1,0 +1,114 @@
+"""Config knobs for The Exit Window.
+
+The point of this file is not elegance. It is making balance assumptions easy to
+sweep without spelunking through the engine.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class PricePosture:
+    price: float
+    appeal: float
+
+
+@dataclass(frozen=True)
+class GameConfig:
+    min_players: int = 2
+    max_players: int = 6
+    max_turns: int = 12
+
+    starting_cash: float = 14.0
+    starting_capacity: int = 4
+    starting_quality: int = 1
+    starting_brand: int = 1
+    starting_team: int = 2
+    starting_inventory: int = 1
+    starting_influence: int = 1
+
+    demand_per_player: float = 5.2
+    initial_capital_heat: float = 4.0
+    initial_regulatory_heat: float = 1.0
+    initial_public_trust: float = 5.4
+    initial_input_cost: float = 1.0
+    initial_wage_level: float = 1.0
+    initial_exit_window_score: float = 3.7
+
+    price_postures: dict[str, PricePosture] = field(
+        default_factory=lambda: {
+            "dump": PricePosture(price=2.0, appeal=1.85),
+            "discount": PricePosture(price=3.0, appeal=1.25),
+            "standard": PricePosture(price=4.0, appeal=1.0),
+            "premium": PricePosture(price=5.2, appeal=0.72),
+        }
+    )
+
+    expand_cost: float = 5.0
+    expand_capacity_gain: int = 2
+    product_cost: float = 4.0
+    brand_cost: float = 3.0
+    patent_cost: float = 5.0
+    patent_delay: int = 2
+    hire_cost_per_wage: float = 3.0
+    stabilize_cash_gain: float = 2.0
+    stabilize_stress_reduction: float = 2.0
+    stabilize_risk_reduction: float = 0.25
+    hedge_cost: float = 2.0
+
+    clean_cash: float = 8.0
+    clean_debt: float = 8.0
+    clean_debt_service_rate: float = 0.075
+    toxic_cash: float = 15.0
+    toxic_debt: float = 10.0
+    toxic_risk: float = 1.2
+    toxic_stress: float = 0.25
+    toxic_debt_service_rate: float = 0.13
+
+    blitz_cost: float = 8.0
+    blitz_capacity_gain: int = 4
+    blitz_risk: float = 2.0
+    blitz_stress: float = 1.0
+    subsidized_dump_cost: float = 4.0
+    subsidized_dump_appeal_bonus: float = 0.75
+    subsidized_dump_margin_penalty: float = 0.6
+    fake_traction_cost: float = 3.0
+    fake_traction_units: float = 30.0
+    fake_traction_risk: float = 1.0
+    price_war_rival_margin_penalty: float = 0.45
+    fake_traction_decay: float = 0.55
+    accelerated_moat_cost: float = 6.0
+    accelerated_moat_delay: int = 1
+    accelerated_moat_risk: float = 1.0
+    hoard_units: int = 4
+    hoard_risk: float = 0.45
+    hoard_supply_pressure: float = 0.35
+    sell_inputs_units: int = 2
+    sell_inputs_markup: float = 3.0
+    diligence_leak_cost: float = 2.0
+    diligence_leak_threshold: float = 4.0
+    diligence_leak_brand_penalty: int = 2
+    diligence_leak_risk_penalty: float = 1.5
+    lobby_cost: float = 3.0
+    lobby_regulatory_reduction: float = 2.0
+
+    event_threshold: float = 8.0
+    rate_shock_debt_service_rate: float = 0.08
+    supply_crunch_surcharge: float = 1.5
+    talent_strike_wage_surcharge: float = 1.0
+    regulatory_fine: float = 2.5
+
+    stress_default_threshold: float = 5.0
+    debt_default_threshold: float = 42.0
+    emergency_financing_buffer: float = 2.0
+
+    exit_opening_min: float = 4.0
+    exit_open_min: float = 6.0
+    exit_frothy_min: float = 9.0
+    allow_emergency_exit: bool = True
+    emergency_exit_penalty: float = 0.78
+    moat_multiplier: float = 0.05
+    fake_reported_discount_per_risk: float = 0.045
+    diligence_exit_penalty: float = 10.0

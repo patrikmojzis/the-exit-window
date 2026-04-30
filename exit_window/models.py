@@ -1,0 +1,143 @@
+"""JSON-friendly models for The Exit Window."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+
+PRICE_POSTURES = ("dump", "discount", "standard", "premium")
+HEDGE_CATEGORIES = ("capital", "supply", "regulation", "talent", "demand")
+
+BASE_ACTIONS = (
+    "expand",
+    "product",
+    "brand",
+    "patent",
+    "hire",
+    "stabilize",
+    "hedge",
+    "clean_capital",
+    "toxic_capital",
+)
+
+DIRTY_ACTIONS = (
+    "blitz_expand",
+    "subsidized_dump",
+    "fake_traction",
+    "accelerated_moat",
+    "hoard",
+    "sell_inputs",
+    "diligence_leak",
+    "lobby",
+    "exit_prepare",
+    "exit_now",
+)
+
+VALID_ACTIONS = BASE_ACTIONS + DIRTY_ACTIONS
+
+
+@dataclass(frozen=True)
+class ActionOption:
+    action: str
+    postures: tuple[str, ...] = PRICE_POSTURES
+    categories: tuple[str, ...] = ()
+    targets: tuple[str, ...] = ()
+    emergency: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Order:
+    player_id: str
+    action: str
+    posture: str = "standard"
+    category: str | None = None
+    target_id: str | None = None
+
+    @classmethod
+    def from_obj(cls, obj: "Order | dict[str, Any]") -> "Order":
+        if isinstance(obj, Order):
+            return obj
+        return cls(
+            player_id=str(obj["player_id"]),
+            action=str(obj["action"]),
+            posture=str(obj.get("posture", "standard")),
+            category=obj.get("category"),
+            target_id=obj.get("target_id"),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class PlayerState:
+    player_id: str
+    cash: float = 14.0
+    clean_debt: float = 0.0
+    toxic_debt: float = 0.0
+    capacity: int = 4
+    quality: int = 1
+    brand: int = 1
+    team: int = 2
+    moat: int = 0
+    influence: int = 1
+    inventory: int = 1
+    stress: float = 0.0
+    risk: float = 0.0
+    default_count: int = 0
+    exited: bool = False
+    exit_score: float | None = None
+    exit_turn: int | None = None
+    prepared_exit: bool = False
+    pending_moats: list[int] = field(default_factory=list)
+    hedges: set[str] = field(default_factory=set)
+    fake_exposure: float = 0.0
+    diligence_hits: int = 0
+    opening_action: str | None = None
+    last_real_units: int = 0
+    last_reported_units: float = 0.0
+    last_profit: float = 0.0
+    total_real_units: int = 0
+    total_reported_units: float = 0.0
+    units_history: list[int] = field(default_factory=list)
+    reported_history: list[float] = field(default_factory=list)
+    profit_history: list[float] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["hedges"] = sorted(self.hedges)
+        return data
+
+
+@dataclass
+class WorldState:
+    turn: int = 0
+    demand_base: float = 0.0
+    input_cost: float = 1.0
+    wage_level: float = 1.0
+    capital_heat: float = 4.0
+    regulatory_heat: float = 1.0
+    public_trust: float = 5.4
+    exit_window_score: float = 3.2
+    exit_window_trend: float = 0.0
+    queued_event: str | None = None
+    event_history: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class TurnReport:
+    turn: int
+    resolved_event: str | None
+    queued_warning: str | None
+    public: dict[str, Any]
+    private: dict[str, dict[str, Any]]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)

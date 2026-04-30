@@ -1,0 +1,15 @@
+[project]
+name = "the-exit-window"
+version = "0.1.0"
+description = "Deterministic engine and simulator for The Exit Window."
+requires-python = ">=3.11"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["exit_window*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
